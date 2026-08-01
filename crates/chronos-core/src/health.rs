@@ -1,0 +1,312 @@
+use crate::error::{ChronosError, ChronosResult};
+use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+use walkdir::WalkDir;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseHealth {
+    pub storage_label: String,
+    pub db_size_bytes: u64,
+    pub wal_size_bytes: u64,
+    pub integrity_ok: bool,
+    pub integrity_message: String,
+    pub freelist_pages: i64,
+    pub page_count: i64,
+    pub table_count: i64,
+    pub total_rows: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultHealth {
+    pub storage_label: String,
+    pub total_parquet_bytes: u64,
+    pub parquet_file_count: u64,
+    pub oldest_file_date: Option<DateTime<Utc>>,
+    pub newest_file_date: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthSnapshot {
+    pub captured_at: DateTime<Utc>,
+    pub database: DatabaseHealth,
+    pub vault: VaultHealth,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkResult {
+    pub iterations: u32,
+    pub total_elapsed_ms: u64,
+    pub mean_elapsed_us: u64,
+    pub min_elapsed_us: u64,
+    pub max_elapsed_us: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct HealthService {
+    root: PathBuf,
+    db_path: PathBuf,
+    vault_path: PathBuf,
+}
+
+impl HealthService {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        Self {
+            db_path: root.join("chronos-showcase.db"),
+            vault_path: root.join("vault"),
+            root,
+        }
+    }
+
+    pub fn initialize_demo(&self) -> ChronosResult<()> {
+        fs::create_dir_all(&self.root).map_err(storage)?;
+        fs::create_dir_all(&self.vault_path).map_err(storage)?;
+        let conn = self.connection()?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE IF NOT EXISTS demo_events (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               recorded_at TEXT NOT NULL,
+               event_type TEXT NOT NULL,
+               payload TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS nest_metrics (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               recorded_at TEXT NOT NULL,
+               db_size_bytes INTEGER NOT NULL,
+               total_rows INTEGER NOT NULL,
+               table_count INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS vault_metrics (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               recorded_at TEXT NOT NULL,
+               total_parquet_bytes INTEGER NOT NULL,
+               parquet_file_count INTEGER NOT NULL,
+               oldest_file_date TEXT,
+               newest_file_date TEXT
+             );",
+        )
+        .map_err(storage)?;
+
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM demo_events", [], |row| row.get(0))
+            .map_err(storage)?;
+        if count == 0 {
+            let transaction = conn.unchecked_transaction().map_err(storage)?;
+            for index in 0..240 {
+                transaction
+                    .execute(
+                        "INSERT INTO demo_events (recorded_at, event_type, payload) VALUES (?, ?, ?)",
+                        params![Utc::now().to_rfc3339(), "showcase.seed", format!("sample-{index:03}")],
+                    )
+                    .map_err(storage)?;
+            }
+            transaction.commit().map_err(storage)?;
+        }
+
+        for index in 0..4 {
+            let path = self.vault_path.join(format!("showcase-{index:02}.parquet"));
+            if !path.exists() {
+                fs::write(path, vec![index as u8; 16_384 * (index + 1)]).map_err(storage)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn snapshot(&self) -> ChronosResult<HealthSnapshot> {
+        Ok(HealthSnapshot {
+            captured_at: Utc::now(),
+            database: self.database_health()?,
+            vault: self.vault_health()?,
+        })
+    }
+
+    pub fn record_snapshot(&self) -> ChronosResult<HealthSnapshot> {
+        let snapshot = self.snapshot()?;
+        let conn = self.connection()?;
+        conn.execute(
+            "INSERT INTO nest_metrics (recorded_at, db_size_bytes, total_rows, table_count) VALUES (?, ?, ?, ?)",
+            params![
+                snapshot.captured_at.to_rfc3339(),
+                snapshot.database.db_size_bytes as i64,
+                snapshot.database.total_rows,
+                snapshot.database.table_count,
+            ],
+        )
+        .map_err(storage)?;
+        conn.execute(
+            "INSERT INTO vault_metrics (recorded_at, total_parquet_bytes, parquet_file_count, oldest_file_date, newest_file_date) VALUES (?, ?, ?, ?, ?)",
+            params![
+                snapshot.captured_at.to_rfc3339(),
+                snapshot.vault.total_parquet_bytes as i64,
+                snapshot.vault.parquet_file_count as i64,
+                snapshot.vault.oldest_file_date.as_ref().map(|value| value.to_rfc3339()),
+                snapshot.vault.newest_file_date.as_ref().map(|value| value.to_rfc3339()),
+            ],
+        )
+        .map_err(storage)?;
+        Ok(snapshot)
+    }
+
+    pub fn optimize(&self) -> ChronosResult<()> {
+        self.connection()?
+            .execute_batch("VACUUM; ANALYZE;")
+            .map_err(storage)
+    }
+
+    pub fn checkpoint_wal(&self) -> ChronosResult<()> {
+        self.connection()?
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(storage)
+    }
+
+    pub fn benchmark(&self, iterations: u32) -> ChronosResult<BenchmarkResult> {
+        let conn = self.connection()?;
+        let total_started = Instant::now();
+        let mut min_us = u64::MAX;
+        let mut max_us = 0;
+        let mut sum_us = 0;
+        for _ in 0..iterations {
+            let started = Instant::now();
+            let _: i64 = conn
+                .query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0))
+                .map_err(storage)?;
+            let elapsed = started.elapsed().as_micros() as u64;
+            min_us = min_us.min(elapsed);
+            max_us = max_us.max(elapsed);
+            sum_us += elapsed;
+        }
+        Ok(BenchmarkResult {
+            iterations,
+            total_elapsed_ms: total_started.elapsed().as_millis() as u64,
+            mean_elapsed_us: if iterations == 0 {
+                0
+            } else {
+                sum_us / iterations as u64
+            },
+            min_elapsed_us: if min_us == u64::MAX { 0 } else { min_us },
+            max_elapsed_us: max_us,
+        })
+    }
+
+    fn database_health(&self) -> ChronosResult<DatabaseHealth> {
+        let conn = self.connection()?;
+        let integrity_message: String = conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .map_err(storage)?;
+        let freelist_pages = scalar(&conn, "PRAGMA freelist_count")?;
+        let page_count = scalar(&conn, "PRAGMA page_count")?;
+        let table_count = scalar(
+            &conn,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        )?;
+        let mut statement = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .map_err(storage)?;
+        let tables = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(storage)?;
+        let mut total_rows = 0;
+        for table in tables.flatten() {
+            let escaped = table.replace('"', "\"\"");
+            total_rows += scalar(&conn, &format!("SELECT COUNT(*) FROM \"{escaped}\""))?;
+        }
+        Ok(DatabaseHealth {
+            storage_label: "local://chronos-showcase.db".into(),
+            db_size_bytes: file_size(&self.db_path),
+            wal_size_bytes: file_size(Path::new(&format!("{}-wal", self.db_path.display()))),
+            integrity_ok: integrity_message == "ok",
+            integrity_message,
+            freelist_pages,
+            page_count,
+            table_count,
+            total_rows,
+        })
+    }
+
+    fn vault_health(&self) -> ChronosResult<VaultHealth> {
+        let mut total = 0;
+        let mut count = 0;
+        let mut oldest = None;
+        let mut newest = None;
+        for entry in WalkDir::new(&self.vault_path)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            if !entry.file_type().is_file()
+                || entry.path().extension().and_then(|value| value.to_str()) != Some("parquet")
+            {
+                continue;
+            }
+            let metadata = entry.metadata().map_err(storage)?;
+            total += metadata.len();
+            count += 1;
+            if let Ok(modified) = metadata.modified() {
+                let timestamp: DateTime<Utc> = modified.into();
+                oldest = Some(oldest.map_or_else(
+                    || timestamp.clone(),
+                    |value: DateTime<Utc>| value.min(timestamp.clone()),
+                ));
+                newest = Some(newest.map_or(timestamp.clone(), |value: DateTime<Utc>| {
+                    value.max(timestamp)
+                }));
+            }
+        }
+        Ok(VaultHealth {
+            storage_label: "local://vault/*.parquet".into(),
+            total_parquet_bytes: total,
+            parquet_file_count: count,
+            oldest_file_date: oldest,
+            newest_file_date: newest,
+        })
+    }
+
+    fn connection(&self) -> ChronosResult<Connection> {
+        Connection::open(&self.db_path).map_err(storage)
+    }
+}
+
+fn scalar(conn: &Connection, sql: &str) -> ChronosResult<i64> {
+    conn.query_row(sql, [], |row| row.get(0)).map_err(storage)
+}
+
+fn file_size(path: &Path) -> u64 {
+    fs::metadata(path)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0)
+}
+
+fn storage(error: impl std::fmt::Display) -> ChronosError {
+    ChronosError::Storage(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn demo_storage_initializes_and_reports_health() {
+        let temp = tempdir().expect("tempdir");
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().expect("initialize");
+        let snapshot = service.snapshot().expect("snapshot");
+        assert!(snapshot.database.integrity_ok);
+        assert!(snapshot.database.total_rows >= 240);
+        assert_eq!(snapshot.vault.parquet_file_count, 4);
+        assert!(!snapshot
+            .database
+            .storage_label
+            .contains(temp.path().to_string_lossy().as_ref()));
+    }
+}

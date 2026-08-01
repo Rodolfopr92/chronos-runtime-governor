@@ -1,0 +1,167 @@
+use chrono::Utc;
+use chronos_core::{
+    BenchmarkResult, Governor, GovernorConfig, GovernorSnapshot, HealthService, HealthSnapshot,
+    SystemSampler, SystemSnapshot, WorkloadRequest,
+};
+use serde::Serialize;
+use std::time::Duration;
+use tauri::{Emitter, Manager, State};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState {
+    governor: Governor,
+    health: HealthService,
+    sampler: SystemSampler,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BenchmarkEnvelope {
+    job_id: Uuid,
+    #[serde(flatten)]
+    result: BenchmarkResult,
+}
+
+#[tauri::command]
+async fn governor_snapshot(state: State<'_, AppState>) -> Result<GovernorSnapshot, String> {
+    Ok(state.governor.snapshot().await)
+}
+
+#[tauri::command]
+async fn launch_demo_workload(
+    state: State<'_, AppState>,
+    request: WorkloadRequest,
+) -> Result<Uuid, String> {
+    Ok(state.governor.spawn_simulated(request).await)
+}
+
+#[tauri::command]
+async fn cancel_job(state: State<'_, AppState>, job_id: Uuid) -> Result<(), String> {
+    state
+        .governor
+        .cancel(job_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn system_snapshot(state: State<'_, AppState>) -> Result<SystemSnapshot, String> {
+    state
+        .sampler
+        .latest()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn health_snapshot(state: State<'_, AppState>) -> Result<HealthSnapshot, String> {
+    let service = state.health.clone();
+    tauri::async_runtime::spawn_blocking(move || service.snapshot())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn record_health_snapshot(state: State<'_, AppState>) -> Result<HealthSnapshot, String> {
+    let service = state.health.clone();
+    tauri::async_runtime::spawn_blocking(move || service.record_snapshot())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn database_benchmark(
+    state: State<'_, AppState>,
+    iterations: Option<u32>,
+) -> Result<BenchmarkEnvelope, String> {
+    let iterations = iterations.unwrap_or(50).clamp(1, 2_000);
+    let health = state.health.clone();
+    let request = WorkloadRequest {
+        label: format!("SQLite benchmark ({iterations} iterations)"),
+        class: chronos_core::WorkloadClass::Heavy,
+        duration_ms: 0,
+        memory_hint_mb: 64,
+        fail: false,
+    };
+    let tracked = state
+        .governor
+        .run_guarded(request, async move {
+            tauri::async_runtime::spawn_blocking(move || health.benchmark(iterations))
+                .await
+                .map_err(|error| chronos_core::ChronosError::WorkloadFailed(error.to_string()))?
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(BenchmarkEnvelope {
+        job_id: tracked.job_id,
+        result: tracked.output,
+    })
+}
+
+#[tauri::command]
+async fn optimize_database(state: State<'_, AppState>) -> Result<(), String> {
+    let health = state.health.clone();
+    tauri::async_runtime::spawn_blocking(move || health.optimize())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn checkpoint_wal(state: State<'_, AppState>) -> Result<(), String> {
+    let health = state.health.clone();
+    tauri::async_runtime::spawn_blocking(move || health.checkpoint_wal())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+fn bridge_events(app: tauri::AppHandle, governor: Governor) {
+    let mut receiver = governor.subscribe();
+    tauri::async_runtime::spawn(async move {
+        while let Ok(event) = receiver.recv().await {
+            let _ = app.emit("chronos://governor-event", event);
+        }
+    });
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_log::Builder::new().build())
+        .setup(|app| {
+            let root = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|error| error.to_string())?;
+            let health = HealthService::new(root);
+            health
+                .initialize_demo()
+                .map_err(|error| error.to_string())?;
+            let governor = Governor::new(GovernorConfig::default());
+            let sampler = SystemSampler::start(Duration::from_millis(750), 120);
+            bridge_events(app.handle().clone(), governor.clone());
+            app.manage(AppState {
+                governor,
+                health,
+                sampler,
+            });
+            tracing::info!(started_at = %Utc::now(), "CHRONOS standalone showcase initialized");
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            governor_snapshot,
+            launch_demo_workload,
+            cancel_job,
+            system_snapshot,
+            health_snapshot,
+            record_health_snapshot,
+            database_benchmark,
+            optimize_database,
+            checkpoint_wal,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running CHRONOS");
+}

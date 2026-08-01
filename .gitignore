@@ -1,0 +1,27 @@
+# Frontend
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Rust
+/target/
+**/target/
+
+# Tauri / local state
+*.db
+*.db-shm
+*.db-wal
+.chronos-data/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Secrets
+.env
+.env.*
+!.env.example

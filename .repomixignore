@@ -1,0 +1,8 @@
+node_modules/**
+target/**
+dist/**
+chronos-repomix*
+docs/assets/dashboard.png
+*.db
+*.db-shm
+*.db-wal

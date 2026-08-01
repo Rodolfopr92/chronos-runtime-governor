@@ -1,0 +1,20 @@
+{
+  "output": {
+    "filePath": "chronos-repomix.md",
+    "style": "markdown",
+    "compress": true
+  },
+  "ignore": {
+    "customPatterns": [
+      "node_modules/**",
+      "target/**",
+      "dist/**",
+      "chronos-repomix*",
+      "docs/assets/dashboard.png",
+      "*.db*"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}

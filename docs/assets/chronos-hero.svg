@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="420" viewBox="0 0 1440 420" role="img" aria-label="CHRONOS Runtime Governor">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08080d"/><stop offset=".56" stop-color="#160a11"/><stop offset="1" stop-color="#4b0d1c"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#efd998"/><stop offset=".48" stop-color="#caa65a"/><stop offset="1" stop-color="#7f5d2f"/></linearGradient><pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#caa65a" stroke-opacity=".06"/></pattern></defs>
+<rect width="1440" height="420" fill="url(#bg)"/><rect width="1440" height="420" fill="url(#grid)"/><rect x="28" y="28" width="1384" height="364" fill="none" stroke="#caa65a" stroke-opacity=".35"/>
+<g transform="translate(1035 210)"><circle r="126" fill="none" stroke="#caa65a" stroke-opacity=".24"/><circle r="84" fill="none" stroke="#caa65a" stroke-opacity=".38"/><ellipse rx="170" ry="44" fill="none" stroke="#efd998" stroke-opacity=".65" transform="rotate(-16)"/><ellipse rx="170" ry="44" fill="none" stroke="#7f5d2f" stroke-opacity=".55" transform="rotate(36)"/><circle cx="-150" cy="40" r="6" fill="#efd998"/><path d="M-45-78L0-105 45-78 45 4 0 31-45 4Z" fill="#110910" stroke="url(#gold)" stroke-width="2"/><text x="0" y="0" text-anchor="middle" font-family="Georgia,serif" font-size="58" fill="url(#gold)">C</text></g>
+<text x="86" y="100" font-family="Arial,sans-serif" font-size="13" letter-spacing="5" fill="#caa65a">RUNTIME CONTROL PLANE · ENGINEERING SHOWCASE</text>
+<text x="82" y="228" font-family="Georgia,serif" font-size="92" font-weight="700" letter-spacing="8" fill="#f4ead8">CHRONOS</text>
+<text x="87" y="276" font-family="Arial,sans-serif" font-size="22" letter-spacing="2" fill="#bcae99">WORKLOAD GOVERNANCE · BACKPRESSURE · OBSERVABILITY</text>
+<path d="M87 316H730" stroke="#caa65a" stroke-opacity=".55"/>
+<text x="87" y="351" font-family="Arial,sans-serif" font-size="14" letter-spacing="3" fill="#efd998">RUST · TOKIO · TAURI · REACT · SQLITE · SYSINFO</text>
+</svg>

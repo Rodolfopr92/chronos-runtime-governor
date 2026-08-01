@@ -1,0 +1,242 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "bytes": 709,
+    "sha256": "f08cdbc3055aef3925ec2ab71288bd92494dcfb64d2e6f2b9ac67c3595afbd59"
+  },
+  {
+    "path": ".gitignore",
+    "bytes": 231,
+    "sha256": "83c40e00ec627b77b9ec9204a163a4e3ae057ef2ed534493c6e031a381407188"
+  },
+  {
+    "path": ".repomixignore",
+    "bytes": 100,
+    "sha256": "5ed8fb5efd1d441f297f1e5449f30e1ecfb53498e69996bb569b44e9241e077a"
+  },
+  {
+    "path": "CHANGELOG.md",
+    "bytes": 652,
+    "sha256": "93adc3a57f5213040fbeb962f2530ec7db30f753b9b798ff0b88fb8cb362794c"
+  },
+  {
+    "path": "Cargo.toml",
+    "bytes": 614,
+    "sha256": "027e43c37a677e222de6f1bf01559ef7f62a06b01fb907dbd2405fa384bc2ca5"
+  },
+  {
+    "path": "LICENSE.md",
+    "bytes": 358,
+    "sha256": "250bb0a3d1bdd6cc816ac48349ba1e93a1bc5d6ba65ee5a28947396a333329fb"
+  },
+  {
+    "path": "README.md",
+    "bytes": 3844,
+    "sha256": "b804fe5d45a9dd5bf0ec79b374c07848bf7a843ef5b202df48daeedfeec28588"
+  },
+  {
+    "path": "SECURITY.md",
+    "bytes": 420,
+    "sha256": "a80965d57460c9ad39d19484a1b1b854ef79eff4630030a8901f6bdaa3301f3b"
+  },
+  {
+    "path": "VALIDATION.md",
+    "bytes": 1206,
+    "sha256": "ebdab96cc7925d0d222fcc02704d413a7b4c9ffbee796e80a2f9b29bd5785991"
+  },
+  {
+    "path": "apps/desktop/index.html",
+    "bytes": 361,
+    "sha256": "0f2633dafb49585c2c2ea74c7b40226272948531d9f25c086a669dfa6e1968d5"
+  },
+  {
+    "path": "apps/desktop/package.json",
+    "bytes": 593,
+    "sha256": "a603b3789050aefc72538565c76bddcad73a847de19947d6bf732591174dad24"
+  },
+  {
+    "path": "apps/desktop/src/App.test.ts",
+    "bytes": 232,
+    "sha256": "f2fa12f6d17111cbeed8f57d9693d893170e48c212dd92cf2af9afaea0023348"
+  },
+  {
+    "path": "apps/desktop/src/App.tsx",
+    "bytes": 11108,
+    "sha256": "63d324859cff59c6875e6976780d75aeb4cdd92c1bd8e4ae36eab199a75597de"
+  },
+  {
+    "path": "apps/desktop/src/api.ts",
+    "bytes": 6353,
+    "sha256": "958acb3dae9baf9e2d3a518ed58faf73f9a12e0ee0aaa7cc8651cb7962cc4bbc"
+  },
+  {
+    "path": "apps/desktop/src/main.tsx",
+    "bytes": 238,
+    "sha256": "41431cb94a112ca05f90ca6037229d09d4bb8ecc1c27ae3bb3740ace8f01d2a6"
+  },
+  {
+    "path": "apps/desktop/src/styles.css",
+    "bytes": 8033,
+    "sha256": "3a5cb365a5bf88b2b777f19a03a27c9949923cbfc7d4ef2176e111c8fd37f05d"
+  },
+  {
+    "path": "apps/desktop/src/types.ts",
+    "bytes": 1859,
+    "sha256": "6aef33a4904037c88ab995f12ad147f8124c4af4d327b5183a814506584d8fe7"
+  },
+  {
+    "path": "apps/desktop/src-tauri/Cargo.toml",
+    "bytes": 652,
+    "sha256": "17e2c3673fb8477b2603dc5af9f317597f3a94273700664ebec6aa319f991b58"
+  },
+  {
+    "path": "apps/desktop/src-tauri/build.rs",
+    "bytes": 36,
+    "sha256": "cd0ac1f2fb0555a110a0298f504469b11502fe59744a2c7e6b1b2aa4aac425df"
+  },
+  {
+    "path": "apps/desktop/src-tauri/capabilities/default.json",
+    "bytes": 213,
+    "sha256": "94419a2c00197a763695e3d36895c75d6d75e1dab8204e9e4f80eaee799de25d"
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/lib.rs",
+    "bytes": 5016,
+    "sha256": "efcfafb5f18108ac89970d983def84507ca8212aa095f9a810679e0caa112316"
+  },
+  {
+    "path": "apps/desktop/src-tauri/src/main.rs",
+    "bytes": 46,
+    "sha256": "edd06df646a2b81410f06e3fac82f4daae4db0e8ddcfb75740165d3d9d811aa1"
+  },
+  {
+    "path": "apps/desktop/src-tauri/tauri.conf.json",
+    "bytes": 991,
+    "sha256": "0fc0a7718989daf82f6231dd14e775884251c362000ebe7b40e3c1f8c4b8409c"
+  },
+  {
+    "path": "apps/desktop/tsconfig.json",
+    "bytes": 561,
+    "sha256": "7d5dcd394ce82b9d6ca2c4a653e533f785d03718f5af021cda3eedd590e578a0"
+  },
+  {
+    "path": "apps/desktop/tsconfig.node.json",
+    "bytes": 254,
+    "sha256": "9003ba728cfdbd8a708156e471bf817b8b82a6b9d775a392b4757f3fdda52376"
+  },
+  {
+    "path": "apps/desktop/vite.config.ts",
+    "bytes": 389,
+    "sha256": "c29573b557c918ba8fbcb6cb13fcba17518a92626a282a14e400d9e00b6bbdf8"
+  },
+  {
+    "path": "crates/chronos-core/Cargo.toml",
+    "bytes": 614,
+    "sha256": "cc149fd2079324392e915838d1dad6f1e2c98b195194251c7af8f1ad22237e01"
+  },
+  {
+    "path": "crates/chronos-core/src/config.rs",
+    "bytes": 907,
+    "sha256": "1b58b266f0fdf129a36ef4c8b4478b002ffb261dc7fb709ee12b8ed89c0b493c"
+  },
+  {
+    "path": "crates/chronos-core/src/error.rs",
+    "bytes": 654,
+    "sha256": "cd0d7ffd50b0ef9afef836e4ce4aaac80ad69ea7afc2ad35ba1777f0d390e914"
+  },
+  {
+    "path": "crates/chronos-core/src/governor.rs",
+    "bytes": 17081,
+    "sha256": "44029b7ec6b1359f8eff9487dbb3e19d8ee8f96474b03b1e5726d1d62d7fe553"
+  },
+  {
+    "path": "crates/chronos-core/src/health.rs",
+    "bytes": 10577,
+    "sha256": "ebe0d454514eac7e0a96b2c997d084af2083aebecb3a742a9120a65b59ed5f75"
+  },
+  {
+    "path": "crates/chronos-core/src/lib.rs",
+    "bytes": 729,
+    "sha256": "fbbf6e183f5d304b38a0a7fd8cb7bab3a9a9966b8adc8483bc1095b2a2594e08"
+  },
+  {
+    "path": "crates/chronos-core/src/sampler.rs",
+    "bytes": 3591,
+    "sha256": "78689586d03ad8fd3c709a08b4b2b748ee4aa1c0eeb3e39acf5970f05204caf7"
+  },
+  {
+    "path": "demo/index.html",
+    "bytes": 12409,
+    "sha256": "527d3ccf89d271afb023068a2bd55549fac11fa01cf4de13d6eedad9a9dde65a"
+  },
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "bytes": 987,
+    "sha256": "2e1eb7683b4254d06817148b9f454f96e3608968892c343d03fbd0b48ccee9f8"
+  },
+  {
+    "path": "docs/CONCURRENCY_MODEL.md",
+    "bytes": 900,
+    "sha256": "20391666b7325b54d6d030d586243d2d33ea789d8018947968d04f494e12607b"
+  },
+  {
+    "path": "docs/DECISIONS.md",
+    "bytes": 934,
+    "sha256": "01e2d6aee8aaecbf5a888960b5f3e9d5180e5fb92bd43ff1d9838fcc73173e40"
+  },
+  {
+    "path": "docs/EXTRACTION_NOTES.md",
+    "bytes": 1117,
+    "sha256": "5dffd77265de89ef0de74681caac1727b66b518f1b0089061782062cf007261f"
+  },
+  {
+    "path": "docs/PORTFOLIO_GUIDE.md",
+    "bytes": 962,
+    "sha256": "e5c5fa18afce3eb08d41e04d28564fb2166d82f3b0d47fc1b9c83a3fed94f470"
+  },
+  {
+    "path": "docs/PROFILE_CARD.md",
+    "bytes": 419,
+    "sha256": "aeb4a4a2137cc09986a7656b42eb2314163136789dc148cfbd433816e7f9ad5b"
+  },
+  {
+    "path": "docs/ROADMAP.md",
+    "bytes": 697,
+    "sha256": "a7f6400fb7b8e4d81001c0c7a912040d6d4148105bca0962542d16657bec1417"
+  },
+  {
+    "path": "docs/SOURCE_AUDIT.md",
+    "bytes": 1511,
+    "sha256": "17c2f8af065dd320095a1cc1c6769d234b4588aa95a9af015572bed6bf7bacc8"
+  },
+  {
+    "path": "docs/assets/chronos-hero.svg",
+    "bytes": 2166,
+    "sha256": "6dfcd2afb8f9fdbf144e0ad1ea88afa3d7141c15070073e1171ae7e1acfb1cab"
+  },
+  {
+    "path": "docs/assets/dashboard.png",
+    "bytes": 122911,
+    "sha256": "e2de24d910250f34e97679c7693020f68872ac8acb5c5d57b3b8807881cbb446"
+  },
+  {
+    "path": "package.json",
+    "bytes": 585,
+    "sha256": "00ad9c16d63b739f9f98e8e436ed09aeb60c77d2ce6f75c2c5bb76b672c2a9b7"
+  },
+  {
+    "path": "repomix.config.json",
+    "bytes": 344,
+    "sha256": "9f6217a4bd393f14924fe2570e933603370dcc128b24abbb27cc290635c4df0d"
+  },
+  {
+    "path": "scripts/publish-one-command.sh",
+    "bytes": 660,
+    "sha256": "8cdca8d632bbe978db10b0d5370213db994863e70aa754457957bb10ff2e2e0d"
+  },
+  {
+    "path": "scripts/validate_repository.py",
+    "bytes": 1142,
+    "sha256": "0bb981fa04f5fa53d9b9817c6ddabc23d559b065f674731eeb3c6734dfd423c5"
+  }
+]
