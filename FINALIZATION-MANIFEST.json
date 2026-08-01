@@ -1,0 +1,97 @@
+[
+  {
+    "path": ".github/workflows/ci.yml",
+    "bytes": 1024,
+    "sha256": "3018016dbc8643319b95cb08902439f2b81e053de0450269e352d1214d1ead9e"
+  },
+  {
+    "path": "README.md",
+    "bytes": 3980,
+    "sha256": "717f94dd415b0d05dfaa5543ce0bbb37f6e1c6f58d4a86c5b7afda231db6a531"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/128x128.png",
+    "bytes": 13382,
+    "sha256": "8efaaa1bad01d41274286f02943e89dcebd305df60fdbbb3e189a1df79adedc2"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/128x128@2x.png",
+    "bytes": 30888,
+    "sha256": "78963e5f67307907ff9deeaf064077e8ee9ed74cdf6e041409d42caa757e1ee8"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/32x32.png",
+    "bytes": 2289,
+    "sha256": "ed8a5c128383cbdf2d44361f0ac84baa2858de76b7ea98d08c7818d632139a19"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/icon.icns",
+    "bytes": 327895,
+    "sha256": "ffc692e7746a77feab39b57db8ad85f72c115efbe2f70fbcf01dbd780a4ae037"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/icon.ico",
+    "bytes": 59952,
+    "sha256": "40e11050a07582ddc1d7a2492c3b7621ac9ed9113d6abb82bdc69728fdfa6769"
+  },
+  {
+    "path": "apps/desktop/src-tauri/icons/icon.png",
+    "bytes": 38729,
+    "sha256": "78641555c7375f52dc335ba87713ccda5778849ddbce9e67a60b7840d9634918"
+  },
+  {
+    "path": "apps/desktop/src-tauri/tauri.conf.json",
+    "bytes": 1158,
+    "sha256": "7b57d043c09d7755368220543d7a82f6221462919c331b5d20e9e47ee8562aad"
+  },
+  {
+    "path": "apps/desktop/tsconfig.app.json",
+    "bytes": 652,
+    "sha256": "0ad2a3c76f8b56416d04e9d979a801f4263bfe3a18a4c86bde74bc69488e76dd"
+  },
+  {
+    "path": "apps/desktop/tsconfig.json",
+    "bytes": 139,
+    "sha256": "3a11d1d758b82ceae1687b3b3b673d98febb16b81305239be576b6aa30148fed"
+  },
+  {
+    "path": "apps/desktop/tsconfig.node.json",
+    "bytes": 382,
+    "sha256": "d4e8ca926190347a380fac37cff39a432e3170f5ec8c7aac3e8f0d7ed9daf315"
+  },
+  {
+    "path": "crates/chronos-core/src/lib.rs",
+    "bytes": 722,
+    "sha256": "f7103f93cb1b09ceba570ae9ae87635c3f647bdb8429dc2c99989f10b496631a"
+  },
+  {
+    "path": "docs/EXTRACTION_NOTES.md",
+    "bytes": 594,
+    "sha256": "dce17f0f9d5e27e5d728db91201b5267187bdb9aa917272b700acbafbbb645bc"
+  },
+  {
+    "path": "docs/FINALIZATION-V3.md",
+    "bytes": 577,
+    "sha256": "bd1924ad7cc714f24e0be993fbbe8f613e5475c86704432646ee6000c435072b"
+  },
+  {
+    "path": "docs/SOURCE_AUDIT.md",
+    "bytes": 835,
+    "sha256": "9306fea7cad444e2d6c1eb755c88a9a7e377990ac321561ff908d9cb2cc16352"
+  },
+  {
+    "path": "docs/TYPESCRIPT-FINALIZATION-V4.md",
+    "bytes": 525,
+    "sha256": "5d37bf50842ce351066f239a89303a7dd1678ab2b7fb39e4e1327e8d8f7c20a3"
+  },
+  {
+    "path": "docs/assets/chronos-mark-512.png",
+    "bytes": 40589,
+    "sha256": "8d10f82ff490d1dcc7d06fb63914a7235f05e941c376f3e4daf41847cf9054a4"
+  },
+  {
+    "path": "docs/assets/chronos-mark.svg",
+    "bytes": 1437,
+    "sha256": "adf694e7d30d175b0327f30513af60fb2db2021fb026ec61f8a6d5488523519b"
+  }
+]

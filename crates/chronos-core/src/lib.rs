@@ -1,7 +1,7 @@
 //! CHRONOS core.
 //!
 //! A standalone extraction of the resource-governance ideas developed across
-//! Golden Nest, Omphalos, and Saturno. The public crate removes product-specific
+//! private internal prototypes. The public crate removes product-specific
 //! dependencies and exposes a small, testable runtime-control API.
 
 pub mod config;

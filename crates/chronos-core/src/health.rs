@@ -253,13 +253,11 @@ impl HealthService {
             count += 1;
             if let Ok(modified) = metadata.modified() {
                 let timestamp: DateTime<Utc> = modified.into();
-                oldest = Some(oldest.map_or_else(
-                    || timestamp.clone(),
-                    |value: DateTime<Utc>| value.min(timestamp.clone()),
-                ));
-                newest = Some(newest.map_or(timestamp.clone(), |value: DateTime<Utc>| {
-                    value.max(timestamp)
-                }));
+                oldest = Some(
+                    oldest.map_or_else(|| timestamp, |value: DateTime<Utc>| value.min(timestamp)),
+                );
+                newest =
+                    Some(newest.map_or(timestamp, |value: DateTime<Utc>| value.max(timestamp)));
             }
         }
         Ok(VaultHealth {

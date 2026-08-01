@@ -4,6 +4,9 @@
 
 # CHRONOS Runtime Governor
 
+[![CHRONOS CI](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/workflows/ci.yml/badge.svg)](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/workflows/ci.yml)
+
+
 **A standalone, local-first runtime control plane for analytical and AI workloads on memory-constrained workstations.**
 
 CHRONOS is an engineering showcase. It exists to make one capability immediately inspectable: deciding **which work may run, when it may run, how it is observed, and how the system recovers when work fails or is cancelled**.
@@ -94,7 +97,7 @@ python3 scripts/validate_repository.py
 
 ## Lineage and extraction
 
-CHRONOS evolved across Golden Nest, Omphalos, and Saturno. This repository packages the strongest runtime-governance ideas as an independent showcase with no product-specific modules required. See [`docs/EXTRACTION_NOTES.md`](docs/EXTRACTION_NOTES.md).
+CHRONOS was extracted from private internal prototypes and rebuilt as an independent showcase with no product-specific modules required. See [`docs/EXTRACTION_NOTES.md`](docs/EXTRACTION_NOTES.md).
 
 ## Status
 
