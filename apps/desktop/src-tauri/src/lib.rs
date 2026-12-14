@@ -75,11 +75,11 @@ async fn health_snapshot(state: State<'_, AppState>) -> Result<HealthSnapshot, S
     let service = state.health.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
-        service.cached_snapshot(Duration::from_secs(30))
+        service.cached_snapshot(Duration::from_secs(25))
     })
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
