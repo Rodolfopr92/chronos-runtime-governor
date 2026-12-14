@@ -192,28 +192,54 @@ pub struct Governor {
 
 impl Governor {
     pub fn new(config: GovernorConfig) -> Self {
-        assert!(config.heavy.capacity > 0, "heavy capacity must be positive");
-        assert!(
-            config.ingest.capacity > 0,
-            "ingest capacity must be positive"
-        );
+        Self::try_new(config).expect("valid governor configuration")
+    }
+
+    /// Use this constructor for externally supplied configuration.
+    pub fn try_new(config: GovernorConfig) -> ChronosResult<Self> {
+        if [config.heavy.capacity, config.ingest.capacity]
+            .iter()
+            .any(|&capacity| capacity == 0 || capacity > Semaphore::MAX_PERMITS)
+        {
+            return Err(ChronosError::WorkloadFailed(
+                "invalid governor pool capacity".into(),
+            ));
+        }
         let (events, _) = broadcast::channel(256);
-        Self {
+        Ok(Self {
             heavy: Arc::new(Semaphore::new(config.heavy.capacity)),
             ingest: Arc::new(Semaphore::new(config.ingest.capacity)),
             config: Arc::new(config),
             ledger: Arc::new(Mutex::new(Ledger::default())),
             workspace: Arc::new(Mutex::new(Weak::new())),
             events,
-        }
+        })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<GovernorEvent> {
         self.events.subscribe()
     }
 
+    /// Compatibility entry point for trusted demo callers. IPC must use the
+    /// fallible bounded variant instead.
     pub async fn spawn_simulated(&self, request: WorkloadRequest) -> Uuid {
         let guard = self.register(&request);
+        self.start_simulated(request, guard)
+    }
+
+    pub fn try_spawn_simulated(&self, request: WorkloadRequest) -> ChronosResult<Uuid> {
+        if request.label.len() > 256 || request.duration_ms > 60_000 {
+            return Err(ChronosError::WorkloadFailed(
+                "demo request exceeds label or duration limit".into(),
+            ));
+        }
+        tokio::runtime::Handle::try_current()
+            .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
+        let guard = self.try_register_with(Uuid::new_v4(), &request, CancellationToken::new())?;
+        Ok(self.start_simulated(request, guard))
+    }
+
+    fn start_simulated(&self, request: WorkloadRequest, guard: JobGuard) -> Uuid {
         let job_id = guard.id;
         let governor = self.clone();
         tokio::spawn(async move {
@@ -244,7 +270,7 @@ impl Governor {
         T: Send,
         F: Future<Output = ChronosResult<T>> + Send,
     {
-        let guard = self.register(&request);
+        let guard = self.try_register_with(Uuid::new_v4(), &request, CancellationToken::new())?;
         let job_id = guard.id;
         let output = self.run_registered(job_id, request, task).await?;
         Ok(TrackedOutput { job_id, output })
@@ -269,7 +295,7 @@ impl Governor {
             .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
         let id = Uuid::new_v4();
         let token = CancellationToken::new();
-        let guard = self.register_with(id, &request, token.clone());
+        let guard = self.try_register_with(id, &request, token.clone())?;
         let governor = self.clone();
         let join = runtime.spawn(async move {
             let _guard = guard;
@@ -356,6 +382,33 @@ impl Governor {
         request: &WorkloadRequest,
         token: CancellationToken,
     ) -> JobGuard {
+        let mut ledger = self.ledger();
+        self.insert_job(&mut ledger, job_id, request, token)
+    }
+
+    fn try_register_with(
+        &self,
+        job_id: Uuid,
+        request: &WorkloadRequest,
+        token: CancellationToken,
+    ) -> ChronosResult<JobGuard> {
+        let mut ledger = self.ledger();
+        // Count active records only. A terminal history limit is not admission.
+        if ledger.cancellations.len() >= 256 {
+            return Err(ChronosError::WorkloadFailed(
+                "governor active job limit reached".into(),
+            ));
+        }
+        Ok(self.insert_job(&mut ledger, job_id, request, token))
+    }
+
+    fn insert_job(
+        &self,
+        ledger: &mut Ledger,
+        job_id: Uuid,
+        request: &WorkloadRequest,
+        token: CancellationToken,
+    ) -> JobGuard {
         let job = JobSnapshot {
             id: job_id,
             label: request.label.clone(),
@@ -369,11 +422,10 @@ impl Governor {
             run_ms: None,
             error: None,
         };
-        let mut ledger = self.ledger();
         ledger.jobs.insert(job_id, job.clone());
         ledger.cancellations.insert(job_id, token);
         ledger.order.push_back(job_id);
-        self.emit(&mut ledger, job);
+        self.emit(ledger, job);
         JobGuard {
             governor: self.clone(),
             id: job_id,
@@ -618,6 +670,46 @@ impl Default for Governor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallible_configuration_rejects_invalid_capacity() {
+        let mut config = GovernorConfig::default();
+        config.heavy.capacity = 0;
+        assert!(Governor::try_new(config).is_err());
+    }
+
+    #[tokio::test]
+    async fn bounded_submissions_reject_overload_and_recover() {
+        let governor = Governor::default();
+        let mut ids = Vec::new();
+        for _ in 0..256 {
+            ids.push(
+                governor
+                    .try_spawn_simulated(WorkloadRequest::demo(
+                        "bounded",
+                        WorkloadClass::Heavy,
+                        60_000,
+                    ))
+                    .unwrap(),
+            );
+        }
+        assert!(governor
+            .try_spawn_simulated(WorkloadRequest::demo("extra", WorkloadClass::Heavy, 1))
+            .is_err());
+        for id in ids {
+            governor.cancel(id).await.unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while governor.snapshot().await.total_cancelled != 256 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(governor
+            .try_spawn_simulated(WorkloadRequest::demo("recovered", WorkloadClass::Heavy, 1))
+            .is_ok());
+    }
 
     fn short_config() -> GovernorConfig {
         GovernorConfig {
