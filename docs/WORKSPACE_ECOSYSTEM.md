@@ -61,3 +61,7 @@ The next cross-application vertical slice should be a local authorized CSV or EM
 Documentation index: [runtime map](RUNTIME_SYSTEM_MAP.md), [core stabilization](CORE_STABILIZATION.md), [workspace review](WORKSPACE_REVIEW.md), [two-pass retrospective](DOUBLE_REVIEW_2026-12-14.md), [native exit and limited workers](HIGH_PRIORITY_RUNTIME_2026-12-14.md), [initial runtime contract](WORKSPACE_RUNTIME.md). Historical reports retain their original evidence; latest status belongs to the PR and exact CI run. Transferable lessons: https://github.com/Rodolfopr92/astra-engineering-lessons-skill/blob/main/references/chronos-rust-runtime-lifecycle.md .
 
 At this checkpoint, code run 77 (ad8c5fe) core-fast, frontend and complete Craft integration jobs passed; native embedded desktop build was in progress. This is not a GUI smoke success claim. No merge, deployment or new ecosystem dependency.
+
+### Craft-wide integration checkpoint
+
+See [CRAFT_ECOSYSTEM_INTEGRATION.md](CRAFT_ECOSYSTEM_INTEGRATION.md) for the source-level map across the office, creative, media and CAD applications, new shared application quotas and typed Linux CraftHost. The host facade is an in-process embedding contract, not yet the cross-process transport. Prior run 77 now fully passed, including Linux native GUI smoke. Keep Chronos application-neutral and use the Craft host interfaces rather than replacing their local job queues.
