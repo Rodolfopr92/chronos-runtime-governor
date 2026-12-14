@@ -133,6 +133,11 @@ impl<T> CooperativeJob<T> {
         self.token.cancel();
     }
 
+    /// A cancellation-only handle; it does not own the execution or its permit.
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.token.clone()
+    }
+
     pub async fn wait(self) -> ChronosResult<TrackedOutput<T>> {
         let output = self.join.await.map_err(|_| {
             ChronosError::WorkloadFailed("job execution panicked or stopped".into())
