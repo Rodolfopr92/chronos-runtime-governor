@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { chronosApi } from "./api";
+import SharedMonitor from "./SharedMonitor";
 import type { BenchmarkResult, GovernorSnapshot, HealthSnapshot, JobSnapshot, SystemSnapshot, WorkloadClass } from "./types";
 
 const bytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${(value / 1024 ** 2).toFixed(1)} MB`;
@@ -127,6 +128,8 @@ export default function App() {
         <strong>What this proves</strong>
         <span>Typed Rust authority, async concurrency, backpressure, cancellation, health diagnostics, observability, and a frontend that never owns the machine.</span>
       </section>
+
+      <SharedMonitor />
 
       <section className="pool-grid">
         <PoolCard title="HEAVY" subtitle="DuckDB · solvers · model inference · benchmarks" pool={governor?.heavy} accent="gold" />
