@@ -467,8 +467,17 @@ fn session(
     if stop.is_cancelled() {
         return stream.write_all(b"ERR shutdown\n");
     }
-    let Ok(job) = client.host.submit(operation, file) else {
-        return stream.write_all(b"ERR admission\n");
+    // At most two seconds in the workspace FIFO, before job registration.
+    // The existing per-session lease bounds staged inputs while waiting.
+    let job = match runtime.block_on(client.host.submit_fair(
+        operation,
+        file,
+        Duration::from_secs(2),
+        stop,
+    )) {
+        Ok(job) => job,
+        Err(chronos_core::ChronosError::Cancelled) => return stream.write_all(b"ERR shutdown\n"),
+        Err(_) => return stream.write_all(b"ERR admission\n"),
     };
     let id = job.id();
     let cancel = job.cancellation_token();
