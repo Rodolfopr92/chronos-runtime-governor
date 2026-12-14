@@ -116,7 +116,9 @@ impl std::fmt::Display for Error {
             Self::Rejected(reason) => write!(f, "Chronos rejected request: {reason:?}"),
             Self::Deadline => f.write_str("Chronos client deadline"),
             Self::Cancelled => f.write_str("Chronos client cancelled"),
-            Self::OutcomeUnknown => f.write_str("Chronos job outcome unknown; do not automatically retry"),
+            Self::OutcomeUnknown => {
+                f.write_str("Chronos job outcome unknown; do not automatically retry")
+            }
             Self::Finished => f.write_str("Chronos job already terminal"),
         }
     }
