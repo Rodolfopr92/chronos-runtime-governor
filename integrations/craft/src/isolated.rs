@@ -3,6 +3,7 @@
 use crate::cgroup::{Group, validate_parent};
 use crate::{CsvProfile, MAX_BYTES, check_file, failed, mime::MailProfile};
 use chronos_core::governor::CooperativeJob;
+use chronos_core::policy::ResourceProfile;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
@@ -11,11 +12,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
-
-const MAX_OUTPUT: u64 = 1024;
-const ADDRESS_SPACE: u64 = 128 * 1024 * 1024;
-const CPU_SECONDS: u64 = 5;
-const WALL_TIME: Duration = Duration::from_secs(10);
 
 /// Construct only from a trusted installation path, never from remote input.
 /// The worker must not create descendants; this is not a security sandbox.
@@ -208,7 +204,7 @@ pub(crate) fn verify_sandbox(executable: &Path, parent: &Path) -> ChronosResult<
         "probe",
         file,
         &CancellationToken::new(),
-        WALL_TIME,
+        Duration::from_millis(crate::profiles::profile("probe").wall_time_ms),
         worker.cgroup_parent.as_deref(),
     )?;
     let mut words = response.split_whitespace();
@@ -267,6 +263,11 @@ fn run_worker(
     if token.is_cancelled() {
         return Err(ChronosError::Cancelled);
     }
+    let profile = crate::profiles::profile(if cgroup_parent.is_some() {
+        mode
+    } else {
+        "probe"
+    });
     check_file(&file)?;
     if file
         .stream_position()
@@ -293,7 +294,7 @@ fn run_worker(
                 break;
             }
             total += count;
-            if total > MAX_BYTES {
+            if total as u64 > profile.max_input_bytes {
                 return Err(failed("worker input exceeds limit"));
             }
             staged
@@ -317,7 +318,7 @@ fn run_worker(
     // Declared before the child guard: on unwind the direct child is reaped
     // first, then the whole cgroup is killed/drained before returning.
     let group = cgroup_parent
-        .map(|parent| Group::create(parent, crate::profiles::profile(mode)))
+        .map(|parent| Group::create(parent, profile))
         .transpose()
         .map_err(|_| failed("cannot allocate worker cgroup"))?;
     let mut command = if let Some(group) = &group {
@@ -331,7 +332,7 @@ fn run_worker(
         cmd
     } else {
         let mut cmd = Command::new("/usr/bin/prlimit");
-        limits(&mut cmd).arg(executable).arg(mode);
+        limits(&mut cmd, profile).arg(executable).arg(mode);
         cmd
     };
     let child = command
@@ -344,11 +345,6 @@ fn run_worker(
         .map_err(|_| failed("cannot launch limited worker"))?;
     let mut child = Reap(Some(child));
     let start = Instant::now();
-    let cpu_budget_ms = if cgroup_parent.is_some() {
-        crate::profiles::profile(mode).cpu_time_ms
-    } else {
-        CPU_SECONDS * 1000
-    };
     loop {
         if token.is_cancelled() {
             return Err(ChronosError::Cancelled);
@@ -357,7 +353,7 @@ fn run_worker(
             && group
                 .cpu_usage_usec()
                 .map_err(|_| failed("worker CPU accounting unavailable"))?
-                >= cpu_budget_ms * 1000
+                >= profile.cpu_time_ms * 1000
         {
             return Err(failed("worker group CPU budget exceeded"));
         }
@@ -385,20 +381,23 @@ fn run_worker(
         .map_err(|_| failed("cannot rewind worker output"))?;
     let mut response = String::new();
     output
-        .take(MAX_OUTPUT + 1)
+        .take(profile.max_output_bytes + 1)
         .read_to_string(&mut response)
         .map_err(|_| failed("invalid worker output"))?;
-    if response.len() as u64 > MAX_OUTPUT {
+    if response.len() as u64 > profile.max_output_bytes {
         return Err(failed("worker output too large"));
     }
     Ok(response)
 }
 
-fn limits(command: &mut Command) -> &mut Command {
+fn limits(command: &mut Command, profile: ResourceProfile) -> &mut Command {
+    let address_space = u64::from(profile.address_space_mib) * 1024 * 1024;
+    let cpu_seconds = profile.cpu_time_ms.div_ceil(1000);
+    let output = profile.max_output_bytes;
     command
-        .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
-        .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
-        .arg(format!("--fsize={MAX_OUTPUT}:{MAX_OUTPUT}"))
+        .arg(format!("--as={address_space}:{address_space}"))
+        .arg(format!("--cpu={cpu_seconds}:{cpu_seconds}"))
+        .arg(format!("--fsize={output}:{output}"))
         .args(["--core=0:0", "--nofile=32:32", "--"])
 }
 
@@ -455,7 +454,7 @@ pub fn launch_sandbox(group: &Path, executable: &Path, mode: &str) -> std::io::R
         "--",
         "/limit",
     ]);
-    limits(&mut command).args(["/worker", mode]);
+    limits(&mut command, crate::profiles::profile(mode)).args(["/worker", mode]);
     Err(command.exec())
 }
 
