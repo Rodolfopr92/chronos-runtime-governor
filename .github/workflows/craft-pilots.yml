@@ -4,7 +4,12 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'integrations/craft/pilots/**'
+      - 'crates/chronos-client/**'
+      - 'crates/chronos-core/**'
+      - 'integrations/craft/**'
+      - 'scripts/test_craft_sandbox.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'scripts/prepare_craft_pilot.py'
       - 'scripts/test_craft_pilots.py'
       - '.github/workflows/craft-pilots.yml'
@@ -42,8 +47,12 @@ jobs:
           python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
       - name: Build actual upstream CLI packages
         run: |
-          cargo build --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
-          cargo build --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
+          # Resolve the local SDK path once; retain and audit the upstream lock deltas.
+          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 > /tmp/gridcraft-meta.json
+          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 > /tmp/mailcraft-meta.json
+          python3 scripts/check_craft_pilot_lock.py upstream/gridcraft upstream/mailcraft
+          cargo build --locked --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
+          cargo build --locked --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
           cargo build --locked --manifest-path integrations/craft/Cargo.toml --bins
       - name: Exercise two actual CLI builds through one sandboxed authority
         run: |
