@@ -7,9 +7,9 @@ use std::fs::File;
 use std::io::Read;
 use tokio_util::sync::CancellationToken;
 
-pub mod mime;
 #[cfg(target_os = "linux")]
 pub mod isolated;
+pub mod mime;
 
 const MIB: usize = 1024 * 1024;
 const MAX_BYTES: usize = 8 * MIB;
