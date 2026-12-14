@@ -5,9 +5,9 @@ use std::io;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args_os().nth(1).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "provide one UTF-8 CSV file")
-    })?;
+    let path = std::env::args_os()
+        .nth(1)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "provide one UTF-8 CSV file"))?;
     let governor = Governor::default();
     let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default())?;
     let job = submit_csv_profile(&runtime, File::open(path)?)?;
