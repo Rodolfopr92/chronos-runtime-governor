@@ -1,9 +1,11 @@
 //! Bounded admission for workspace workloads. No editor or transport dependency.
 use crate::governor::CooperativeJob;
 use crate::{ChronosError, ChronosResult, Governor, TrackedOutput, WorkloadClass, WorkloadRequest};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,21 @@ pub struct WorkspaceCapacity {
 }
 
 const MAX_CLIENTS: usize = 64;
+const MAX_WAITERS: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdmissionSnapshot {
+    pub waiting: usize,
+    pub admitted: u64,
+    pub rejected: u64,
+    pub timed_out: u64,
+    pub abandoned: u64,
+}
+
+struct Waiter {
+    id: u64,
+    client: Option<String>,
+}
 
 struct ClientBudget {
     limits: WorkspaceLimits,
@@ -66,11 +83,16 @@ struct ClientBudget {
 struct AdmissionState {
     available: WorkspaceCapacity,
     clients: HashMap<String, ClientBudget>,
+    queue: VecDeque<Waiter>,
+    next_id: u64,
+    closing: bool,
+    stats: AdmissionSnapshot,
 }
 
 pub(crate) struct Admission {
     pub(crate) limits: WorkspaceLimits,
     state: Mutex<AdmissionState>,
+    changed: watch::Sender<u64>,
 }
 
 impl WorkspaceCapacity {
@@ -118,7 +140,18 @@ impl Admission {
             state: Mutex::new(AdmissionState {
                 available: WorkspaceCapacity::from_limits(limits),
                 clients: HashMap::new(),
+                queue: VecDeque::new(),
+                next_id: 0,
+                closing: false,
+                stats: AdmissionSnapshot {
+                    waiting: 0,
+                    admitted: 0,
+                    rejected: 0,
+                    timed_out: 0,
+                    abandoned: 0,
+                },
             }),
+            changed: watch::channel(0).0,
         })
     }
 
@@ -161,33 +194,120 @@ impl Admission {
         Ok(())
     }
 
-    fn reserve(
-        self: &Arc<Self>,
-        client: Option<&str>,
-        memory_mb: u32,
-    ) -> ChronosResult<Reservation> {
-        if memory_mb == 0 || memory_mb > self.limits.memory_budget_mb {
-            return Err(ChronosError::WorkloadFailed(
-                "workspace memory estimate exceeds policy".into(),
-            ));
-        }
+    fn notify(&self) {
+        self.changed.send_modify(|revision| *revision = revision.wrapping_add(1));
+    }
+
+    pub(crate) fn close(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let memory = memory_mb as usize;
+        state.closing = true;
+        self.notify();
+    }
+
+    fn validate_estimate(&self, state: &AdmissionState, client: Option<&str>, memory: u32) -> ChronosResult<()> {
+        if state.closing {
+            return Err(ChronosError::Cancelled);
+        }
+        let ceiling = match client {
+            Some(name) => state.clients.get(name).ok_or_else(|| ChronosError::WorkloadFailed("unknown workspace client".into()))?.limits.memory_budget_mb,
+            None => self.limits.memory_budget_mb,
+        };
+        if memory == 0 || memory > ceiling {
+            return Err(ChronosError::WorkloadFailed("workspace memory estimate exceeds policy".into()));
+        }
+        Ok(())
+    }
+
+    fn take_locked(self: &Arc<Self>, state: &mut AdmissionState, client: Option<&str>, memory: usize) -> ChronosResult<Reservation> {
         state.available.check(memory)?;
         if let Some(name) = client {
-            let budget = state
-                .clients
-                .get_mut(name)
-                .ok_or_else(|| ChronosError::WorkloadFailed("unknown workspace client".into()))?;
+            let budget = state.clients.get_mut(name).ok_or_else(|| ChronosError::WorkloadFailed("unknown workspace client".into()))?;
             budget.available.check(memory)?;
             budget.available.reserve(memory);
         }
         state.available.reserve(memory);
-        Ok(Reservation {
-            admission: self.clone(),
-            client: client.map(str::to_owned),
-            memory,
-        })
+        state.stats.admitted = state.stats.admitted.saturating_add(1);
+        Ok(Reservation { admission: self.clone(), client: client.map(str::to_owned), memory })
+    }
+
+    fn reserve(self: &Arc<Self>, client: Option<&str>, memory_mb: u32) -> ChronosResult<Reservation> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let result = self.validate_estimate(&state, client, memory_mb).and_then(|()| {
+            if !state.queue.is_empty() {
+                return Err(ChronosError::WorkloadFailed("fair workspace queue has precedence".into()));
+            }
+            self.take_locked(&mut state, client, memory_mb as usize)
+        });
+        if result.is_err() {
+            state.stats.rejected = state.stats.rejected.saturating_add(1);
+        }
+        result
+    }
+
+    /// Strict FIFO by admission arrival. At most one queued request per
+    /// client (including the unscoped host); no bypass by fail-fast callers.
+    /// No class permit or memory is held while waiting.
+    async fn reserve_fair(self: &Arc<Self>, client: Option<&str>, memory: u32, timeout: Duration, cancel: &CancellationToken) -> ChronosResult<Reservation> {
+        let mut changed = self.changed.subscribe();
+        let deadline = tokio::time::Instant::now() + timeout;
+        let id = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(error) = self.validate_estimate(&state, client, memory) {
+                state.stats.rejected = state.stats.rejected.saturating_add(1);
+                return Err(error);
+            }
+            if cancel.is_cancelled() {
+                return Err(ChronosError::Cancelled);
+            }
+            if state.queue.is_empty() {
+                if let Ok(reservation) = self.take_locked(&mut state, client, memory as usize) {
+                    return Ok(reservation);
+                }
+            }
+            if state.queue.len() >= MAX_WAITERS || state.queue.iter().any(|w| w.client.as_deref() == client) {
+                state.stats.rejected = state.stats.rejected.saturating_add(1);
+                return Err(ChronosError::WorkloadFailed("workspace fair queue full or client already waiting".into()));
+            }
+            let id = state.next_id;
+            state.next_id = state.next_id.wrapping_add(1);
+            state.queue.push_back(Waiter { id, client: client.map(str::to_owned) });
+            id
+        };
+        let mut waiter = Waiting { admission: self.clone(), id, armed: true, timed_out: false };
+        loop {
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.closing || cancel.is_cancelled() {
+                    return Err(ChronosError::Cancelled);
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    waiter.timed_out = true;
+                    return Err(ChronosError::QueueTimeout { class: "workspace-admission".into(), timeout_ms: timeout.as_millis() as u64 });
+                }
+                if state.queue.front().is_some_and(|w| w.id == id) {
+                    if let Ok(reservation) = self.take_locked(&mut state, client, memory as usize) {
+                        state.queue.pop_front();
+                        waiter.armed = false;
+                        self.notify();
+                        return Ok(reservation);
+                    }
+                }
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(ChronosError::Cancelled),
+                _ = tokio::time::sleep_until(deadline) => {
+                    waiter.timed_out = true;
+                    return Err(ChronosError::QueueTimeout { class: "workspace-admission".into(), timeout_ms: timeout.as_millis() as u64 });
+                }
+                _ = changed.changed() => {}
+            }
+        }
+    }
+
+    fn snapshot(&self) -> AdmissionSnapshot {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        AdmissionSnapshot { waiting: state.queue.len(), ..state.stats }
     }
 
     fn capacity(&self, client: Option<&str>) -> WorkspaceCapacity {
@@ -206,6 +326,29 @@ impl Admission {
         } else {
             state.available
         }
+    }
+}
+
+struct Waiting {
+    admission: Arc<Admission>,
+    id: u64,
+    armed: bool,
+    timed_out: bool,
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut state = self.admission.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.queue.retain(|w| w.id != self.id);
+        if self.timed_out {
+            state.stats.timed_out = state.stats.timed_out.saturating_add(1);
+        } else {
+            state.stats.abandoned = state.stats.abandoned.saturating_add(1);
+        }
+        self.admission.notify();
     }
 }
 
@@ -230,6 +373,7 @@ impl Drop for Reservation {
         {
             budget.available.release(self.memory);
         }
+        self.admission.notify();
     }
 }
 
@@ -276,13 +420,21 @@ impl WorkspaceRuntime {
         self.admission.capacity(self.client.as_deref())
     }
 
+    pub fn admission_snapshot(&self) -> AdmissionSnapshot {
+        self.admission.snapshot()
+    }
+
     fn prepare(
         &self,
         operation: WorkspaceOperation,
         memory_mb: u32,
     ) -> ChronosResult<(WorkloadRequest, Reservation)> {
         let reservation = self.admission.reserve(self.client.as_deref(), memory_mb)?;
-        let request = WorkloadRequest {
+        Ok((self.request(operation, memory_mb), reservation))
+    }
+
+    fn request(&self, operation: WorkspaceOperation, memory_mb: u32) -> WorkloadRequest {
+        WorkloadRequest {
             label: match &self.client {
                 Some(name) => format!("{}:{}", operation.label(), name),
                 None => operation.label().into(),
@@ -291,8 +443,7 @@ impl WorkspaceRuntime {
             duration_ms: 0,
             memory_hint_mb: memory_mb,
             fail: false,
-        };
-        Ok((request, reservation))
+        }
     }
 
     /// Fail fast rather than growing an unbounded queue. Reservations include
@@ -330,6 +481,33 @@ impl WorkspaceRuntime {
     {
         let (request, reservation) = self.prepare(operation, memory_mb)?;
         self.governor.submit_blocking(request, move |token| {
+            let _reservation = reservation;
+            task(token)
+        })
+    }
+
+    /// Wait for FIFO admission, then submit to the existing class governor.
+    /// The caller owns the pending future; dropping it removes its ticket.
+    pub async fn submit_blocking_fair<T, F>(
+        &self,
+        operation: WorkspaceOperation,
+        memory_mb: u32,
+        timeout: Duration,
+        cancel: &CancellationToken,
+        task: F,
+    ) -> ChronosResult<CooperativeJob<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(CancellationToken) -> ChronosResult<T> + Send + 'static,
+    {
+        if timeout > Duration::from_secs(30) {
+            return Err(ChronosError::WorkloadFailed("workspace admission timeout exceeds policy".into()));
+        }
+        let reservation = self.admission.reserve_fair(self.client.as_deref(), memory_mb, timeout, cancel).await?;
+        if cancel.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
+        self.governor.submit_blocking(self.request(operation, memory_mb), move |token| {
             let _reservation = reservation;
             task(token)
         })
