@@ -43,7 +43,7 @@ pub fn profile_mail(
         max_header_value: 4 * 1024,
         max_header_block: 32 * 1024,
         max_depth: 12,
-        max_parts: 128,
+        max_parts: chronos_client::MAX_MAIL_PARTS,
         max_decoded: MAX_BYTES,
         ..craft_mime::Limits::default()
     };
