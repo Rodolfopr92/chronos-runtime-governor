@@ -17,5 +17,4 @@ craft-mime = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tokio-util = "0.7"
 
-[dev-dependencies]
 tempfile = "3"
