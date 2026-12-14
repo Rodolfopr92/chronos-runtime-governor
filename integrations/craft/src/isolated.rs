@@ -5,7 +5,7 @@ use crate::{CsvProfile, MAX_BYTES, check_file, failed, mime::MailProfile};
 use chronos_core::governor::CooperativeJob;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
 use std::fs::File;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -213,10 +213,41 @@ fn run_worker(
     {
         return Err(failed("worker input must start at byte zero"));
     }
-    // Do not hand an accidentally writable source descriptor to the worker.
-    let input = File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    // In strict mode never expose the caller's original inode. Linux procfs
+    // can reopen a read-only descriptor with different access flags when
+    // inode permissions allow it. Copy into a bounded anonymous staging file.
+    let source = if cgroup_parent.is_some() {
+        let mut staged = tempfile::tempfile().map_err(|_| failed("cannot stage worker input"))?;
+        let mut buffer = [0u8; 16384];
+        let mut total = 0;
+        loop {
+            if token.is_cancelled() {
+                return Err(ChronosError::Cancelled);
+            }
+            let count = file
+                .read(&mut buffer)
+                .map_err(|_| failed("cannot read worker input"))?;
+            if count == 0 {
+                break;
+            }
+            total += count;
+            if total > MAX_BYTES {
+                return Err(failed("worker input exceeds limit"));
+            }
+            staged
+                .write_all(&buffer[..count])
+                .map_err(|_| failed("cannot stage worker input"))?;
+        }
+        staged
+            .rewind()
+            .map_err(|_| failed("cannot rewind staged input"))?;
+        staged
+    } else {
+        file
+    };
+    let input = File::open(format!("/proc/self/fd/{}", source.as_raw_fd()))
         .map_err(|_| failed("cannot reopen input read-only"))?;
-    drop(file);
+    drop(source);
     let mut output = tempfile::tempfile().map_err(|_| failed("cannot create anonymous output"))?;
     let stdout = output
         .try_clone()
