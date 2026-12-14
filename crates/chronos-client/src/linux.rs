@@ -1,7 +1,6 @@
 use crate::{
-    Application, CancelRequest, Capabilities, Error, Event, Operation, Profile, Rejection,
-    Snapshot, MAX_INPUT,
-    MAX_LINE,
+    Application, CancelRequest, Capabilities, Error, Event, Failure, Operation, Profile, Rejection,
+    Snapshot, MAX_CSV_FIELDS, MAX_CSV_RECORDS, MAX_INPUT, MAX_LINE, MAX_MAIL_PARTS,
 };
 use std::fs::File;
 use std::io::{Read, Seek, Write};
@@ -517,7 +516,15 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
     let event = match kind {
         "PENDING" => Event::Pending(id.to_owned()),
         "CANCELLED" => Event::Cancelled(id.to_owned()),
-        "FAILED" => Event::Failed(id.to_owned()),
+        "FAILED" => Event::Failed(
+            id.to_owned(),
+            match w.next().ok_or(Error::Protocol)? {
+                "queue-timeout" => Failure::QueueTimeout,
+                "execution" => Failure::Execution,
+                "internal" => Failure::Internal,
+                _ => Failure::Other,
+            },
+        ),
         "OK" => {
             if w.next() != Some(operation.wire()) {
                 return Err(Error::Protocol);
@@ -534,7 +541,7 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
                         .ok()
                         .and_then(char::from_u32)
                         .ok_or(Error::Protocol)?;
-                    if records > 100_000 || max_fields > 256 {
+                    if records > MAX_CSV_RECORDS as u64 || max_fields > MAX_CSV_FIELDS as u64 {
                         return Err(Error::Protocol);
                     }
                     Profile::Csv {
@@ -549,7 +556,7 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
                     let decoded_bytes = number(w.next())?;
                     let attachments = number(w.next())?;
                     let attachment_bytes = number(w.next())?;
-                    if leaf_parts > 128
+                    if leaf_parts > MAX_MAIL_PARTS as u64
                         || decoded_bytes > MAX_INPUT
                         || attachments > leaf_parts
                         || attachment_bytes > decoded_bytes
