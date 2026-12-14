@@ -47,3 +47,7 @@ Run 49412363058 exact d71357c: core-fast success, 4/4 SDK tests and 38/38 core t
 3. Verify real upstream CLI builds/normal CLI regressions and lock deltas; include SDK changes in pilot trigger. Then GUI pilots, desktop monitor live smoke and explicit admin authorization, not Step 3 yet.
 
 No implementation changes in this review. Review file is committed for handoff. Existing milestone docs and engineering lesson records retained.
+
+## Follow-up implementation
+
+See [STEP2_PROTOCOL_CORRECTIONS.md](STEP2_PROTOCOL_CORRECTIONS.md) for the v2 compatible protocol correction, terminal state, cancellable transfer, native discovery, shared limits, typed failure and monitoring changes. Real delegated v1/v2 integration passed at fe60fd4. Exact latest-head and upstream pilot verification remain separate. No Step 3.
