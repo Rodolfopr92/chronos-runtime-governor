@@ -50,6 +50,13 @@ impl HostJob {
         }
     }
 
+    pub(crate) fn cancellation_token(&self) -> tokio_util::sync::CancellationToken {
+        match &self.0 {
+            InnerJob::Csv(job) => job.cancellation_token(),
+            InnerJob::Mail(job) => job.cancellation_token(),
+        }
+    }
+
     pub async fn wait(self) -> ChronosResult<Completed> {
         match self.0 {
             InnerJob::Csv(job) => {
@@ -89,6 +96,28 @@ impl CraftHost {
         installed_worker: &Path,
     ) -> ChronosResult<Self> {
         let worker = IsolatedCraft::new(installed_worker)?;
+        Self::with_worker(runtime, authority, application_id, quota, worker)
+    }
+
+    /// Requires Linux namespaces; no fallback to the trusted-worker mode.
+    pub fn sandboxed(
+        runtime: Handle,
+        authority: &WorkspaceRuntime,
+        application_id: &str,
+        quota: WorkspaceLimits,
+        installed_worker: &Path,
+    ) -> ChronosResult<Self> {
+        let worker = IsolatedCraft::sandboxed(installed_worker)?;
+        Self::with_worker(runtime, authority, application_id, quota, worker)
+    }
+
+    fn with_worker(
+        runtime: Handle,
+        authority: &WorkspaceRuntime,
+        application_id: &str,
+        quota: WorkspaceLimits,
+        worker: IsolatedCraft,
+    ) -> ChronosResult<Self> {
         let workspace = authority.client(application_id, quota)?;
         Ok(Self {
             runtime,
