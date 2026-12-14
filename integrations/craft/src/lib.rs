@@ -13,9 +13,9 @@ mod cgroup;
 pub mod host;
 #[cfg(target_os = "linux")]
 pub mod isolated;
+pub mod mime;
 #[cfg(target_os = "linux")]
 mod profiles;
-pub mod mime;
 #[cfg(target_os = "linux")]
 pub mod service;
 
