@@ -146,6 +146,7 @@ impl LocalService {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
+        crate::cgroup::recover_empty_groups(cgroup_parent)?;
         crate::isolated::verify_sandbox(worker, cgroup_parent)
             .map_err(|_| other("sandbox startup probe failed"))?;
         let directory = tempfile::Builder::new()
@@ -374,7 +375,10 @@ fn session(
         let limit = remaining.min(buffer.len());
         let count = match read_until(&mut stream, &mut buffer[..limit], deadline, stop) {
             Ok(count) if count != 0 => count,
-            _ => return stream.write_all(b"ERR upload\n"),
+            _ => {
+                drop(lease);
+                return stream.write_all(b"ERR upload\n");
+            }
         };
         file.write_all(&buffer[..count])?;
         remaining -= count;
