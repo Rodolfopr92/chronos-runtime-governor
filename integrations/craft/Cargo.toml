@@ -14,7 +14,10 @@ resolver = "3"
 chronos-core = { path = "../../crates/chronos-core" }
 craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc8cb167a6b024d67cffa137b997604c3" }
 craft-mime = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc8cb167a6b024d67cffa137b997604c3" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 tokio-util = "0.7"
 
 tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
