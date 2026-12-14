@@ -79,6 +79,9 @@ pub enum Error {
     Rejected(Rejection),
     Deadline,
     Cancelled,
+    /// A submitted job may have executed; never retry automatically.
+    OutcomeUnknown,
+    Finished,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +105,8 @@ impl std::fmt::Display for Error {
             Self::Rejected(reason) => write!(f, "Chronos rejected request: {reason:?}"),
             Self::Deadline => f.write_str("Chronos client deadline"),
             Self::Cancelled => f.write_str("Chronos client cancelled"),
+            Self::OutcomeUnknown => f.write_str("Chronos job outcome unknown; do not automatically retry"),
+            Self::Finished => f.write_str("Chronos job already terminal"),
         }
     }
 }
@@ -110,6 +115,13 @@ impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
     }
+}
+
+/// Whether a cancellation control reached the local socket, not an acknowledgement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CancelRequest {
+    Sent,
+    DeliveryUnknown,
 }
 
 #[cfg(target_os = "linux")]
