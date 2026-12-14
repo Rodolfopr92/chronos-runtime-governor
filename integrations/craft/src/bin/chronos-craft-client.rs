@@ -25,12 +25,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         match job.next_event()? {
             Event::Pending(_) => {}
-            Event::Completed(id, Profile::Csv { bytes, records, max_fields, delimiter }) => {
-                println!("OK {id} csv {bytes} {records} {max_fields} {}", delimiter as u32);
+            Event::Completed(
+                id,
+                Profile::Csv {
+                    bytes,
+                    records,
+                    max_fields,
+                    delimiter,
+                },
+            ) => {
+                println!(
+                    "OK {id} csv {bytes} {records} {max_fields} {}",
+                    delimiter as u32
+                );
                 return Ok(());
             }
-            Event::Completed(id, Profile::Mail { bytes, leaf_parts, decoded_bytes, attachments, attachment_bytes }) => {
-                println!("OK {id} mail {bytes} {leaf_parts} {decoded_bytes} {attachments} {attachment_bytes}");
+            Event::Completed(
+                id,
+                Profile::Mail {
+                    bytes,
+                    leaf_parts,
+                    decoded_bytes,
+                    attachments,
+                    attachment_bytes,
+                },
+            ) => {
+                println!(
+                    "OK {id} mail {bytes} {leaf_parts} {decoded_bytes} {attachments} {attachment_bytes}"
+                );
                 return Ok(());
             }
             _ => return Err("service job did not complete".into()),
