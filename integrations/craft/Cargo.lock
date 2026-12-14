@@ -79,6 +79,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chronos-client"
+version = "0.1.0"
+
+[[package]]
 name = "chronos-core"
 version = "0.1.0"
 dependencies = [
@@ -98,6 +102,7 @@ dependencies = [
 name = "chronos-craft"
 version = "0.1.0"
 dependencies = [
+ "chronos-client",
  "chronos-core",
  "craft-csv",
  "craft-mime",
