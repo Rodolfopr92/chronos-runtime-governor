@@ -647,7 +647,17 @@ impl Governor {
             return Err(error);
         }
         let wait_ms = queued.elapsed().as_millis() as u64;
-        self.mark_running(job_id, wait_ms);
+        if !self.mark_running(job_id, wait_ms, &token) {
+            self.finish(
+                job_id,
+                JobState::Cancelled,
+                None,
+                Some("cancelled before execution".into()),
+                Some(wait_ms),
+            );
+            drop(permit);
+            return Err(ChronosError::Cancelled);
+        }
         Ok((
             RunningPermit {
                 _permit: permit,
@@ -712,16 +722,22 @@ impl Governor {
         }
     }
 
-    fn mark_running(&self, job_id: Uuid, wait_ms: u64) {
+    fn mark_running(&self, job_id: Uuid, wait_ms: u64, token: &CancellationToken) -> bool {
         let mut ledger = self.ledger();
+        // Admission closure and promotion share the same lock. A queued job
+        // cannot promote after shutdown starts, even before its token is signalled.
+        if ledger.closing || token.is_cancelled() {
+            return false;
+        }
         let Some(job) = ledger.jobs.get_mut(&job_id) else {
-            return;
+            return false;
         };
         job.state = JobState::Running;
         job.started_at = Some(Utc::now());
         job.wait_ms = Some(wait_ms);
         let event = job.clone();
         self.emit(&mut ledger, event);
+        true
     }
 
     fn finish(
