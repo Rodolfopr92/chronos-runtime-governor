@@ -1,0 +1,129 @@
+use chronos_core::{
+    ChronosError, Governor, GovernorConfig, JobState, WorkspaceLimits, WorkspaceOperation,
+    WorkspaceRuntime,
+};
+use std::sync::mpsc;
+use std::time::Duration;
+use tokio::sync::oneshot;
+
+fn runtime() -> WorkspaceRuntime {
+    WorkspaceRuntime::new(
+        Governor::default(),
+        WorkspaceLimits {
+            max_outstanding: 2,
+            memory_budget_mb: 100,
+        },
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn admission_is_shared_and_released() {
+    let runtime = runtime();
+    let (tx, rx) = oneshot::channel::<()>();
+    let job = runtime
+        .submit(WorkspaceOperation::Indexing, 70, |_| async move {
+            rx.await.unwrap();
+            Ok(42)
+        })
+        .unwrap();
+    assert!(runtime
+        .clone()
+        .submit(WorkspaceOperation::FileSync, 40, |_| async { Ok(()) })
+        .is_err());
+    assert_eq!(runtime.capacity().available_memory_mb, 30);
+    tx.send(()).unwrap();
+    assert_eq!(job.wait().await.unwrap().output, 42);
+    assert_eq!(runtime.capacity().available_memory_mb, 100);
+}
+
+#[tokio::test]
+async fn slots_are_bounded_even_for_tiny_jobs() {
+    let runtime = runtime();
+    let (tx1, rx1) = oneshot::channel::<()>();
+    let (tx2, rx2) = oneshot::channel::<()>();
+    let a = runtime
+        .submit(WorkspaceOperation::Indexing, 1, |_| async {
+            rx1.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let b = runtime
+        .submit(WorkspaceOperation::FileSync, 1, |_| async {
+            rx2.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert!(runtime
+        .submit(WorkspaceOperation::FileSync, 1, |_| async { Ok(()) })
+        .is_err());
+    tx1.send(()).unwrap();
+    tx2.send(()).unwrap();
+    a.wait().await.unwrap();
+    b.wait().await.unwrap();
+    assert_eq!(runtime.capacity().available_slots, 2);
+}
+
+#[tokio::test]
+async fn blocking_cancel_keeps_reservation_until_worker_exits() {
+    let runtime = runtime();
+    let (started_tx, started_rx) = oneshot::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let job = runtime
+        .submit_blocking(WorkspaceOperation::DocumentConversion, 100, move |token| {
+            started_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(token.is_cancelled());
+            Err::<(), _>(ChronosError::Cancelled)
+        })
+        .unwrap();
+    started_rx.await.unwrap();
+    job.cancel();
+    assert_eq!(runtime.capacity().available_memory_mb, 0);
+    release_tx.send(()).unwrap();
+    assert!(matches!(job.wait().await, Err(ChronosError::Cancelled)));
+    assert_eq!(runtime.capacity().available_memory_mb, 100);
+}
+
+#[tokio::test]
+async fn active_job_is_not_evicted_by_terminal_history_limit() {
+    let governor = Governor::new(GovernorConfig {
+        retained_jobs: 0,
+        ..GovernorConfig::default()
+    });
+    let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap();
+    let (started_tx, started_rx) = oneshot::channel();
+    let job = runtime
+        .submit(WorkspaceOperation::AiInference, 10, |token| async move {
+            started_tx.send(()).unwrap();
+            token.cancelled().await;
+            Err::<(), _>(ChronosError::Cancelled)
+        })
+        .unwrap();
+    started_rx.await.unwrap();
+    assert!(governor
+        .snapshot()
+        .await
+        .jobs
+        .iter()
+        .any(|j| j.id == job.id() && j.state == JobState::Running));
+    governor.cancel(job.id()).await.unwrap();
+    assert!(matches!(job.wait().await, Err(ChronosError::Cancelled)));
+    assert!(governor.snapshot().await.jobs.is_empty());
+}
+
+#[tokio::test]
+async fn panic_releases_budget_and_records_failure() {
+    let governor = Governor::default();
+    let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap();
+    let job = runtime
+        .submit(WorkspaceOperation::Indexing, 10, |_| async {
+            panic!("test panic");
+            #[allow(unreachable_code)]
+            Ok(())
+        })
+        .unwrap();
+    assert!(job.wait().await.is_err());
+    assert_eq!(runtime.capacity().available_memory_mb, 512);
+    assert_eq!(governor.snapshot().await.total_failed, 1);
+}
