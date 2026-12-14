@@ -23,7 +23,7 @@ Chronos is a native resource-admission service, not a mail server, editor, crede
 
 - Keep the Craft dependency/toolchain isolated; only the isolated adapter workspace pulls it today. Keep revision pins and review all transitive dependencies and license notices. The integration Cargo.lock is now generated and committed; review dependencies and license notices before release.
 - Native memory estimates are not RSS limits. Measure parser peak memory and derive conservative reservations. Run untrusted parsers in an OS-restricted worker with a wall-clock deadline and memory/CPU caps; do not rely on cooperative cancellation alone.
-- For external CLI workers, allowlist operation/format pairs and installed executable identities; stage authorized inputs; do not use a shell. Bound stdout/stderr and output files; terminate and reap entire process trees on cancellation. These workers are not implemented yet.
+- For external CLI workers, allowlist operation/format pairs and installed executable identities; stage authorized inputs; do not use a shell. Bound stdout/stderr and output files; terminate and reap entire process trees on cancellation. A first Linux CSV/MIME single-child worker now exists, with per-process address-space/CPU limits, deadline and bounded output. Full process-tree enforcement and privilege isolation are still missing; see HIGH_PRIORITY_RUNTIME_2026-12-14.md.
 - Browser editors need a separate host policy for tab/worker lifetimes, dirty documents, WASM linear memory and GPU resources. Chronos native counters cannot measure browser GPU usage. No browser-side governor is implemented here.
 - Stalwart/MailCraft handle transport/account sync. Document revision history belongs in the workspace store, not the runtime. Astra Studio can consume approved revision IDs. Agents require scoped, authenticated tools and approval for external side effects.
 - Expose a future local transport only after ownership, request authentication, input and output caps, cancellation and status semantics are explicit. No service port is opened by this branch.
@@ -38,6 +38,26 @@ cargo test --manifest-path integrations/craft/Cargo.toml
 
 Expected sample summary: 3 records (including header), maximum 3 fields, comma delimiter. The quoted newline belongs to one record. This is a real parser call through Chronos, not a simulated sleep. Integration CI has its own job. The CSV integration passed formatting, Clippy and five tests in [CI run 8](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49394535993). The expanded CSV/MIME baseline subsequently passed full CI run 19 (see WORKSPACE_REVIEW.md). Later runtime review changes require their own verification. The authoring environment lacks Cargo.
 
-Next gates: green CI on the latest head, dependency review, benchmark representative CSVs and MIME, then isolate and profile DOCX metadata extraction. Only then consider a typed service for real editor and mail clients.
+Next gates: verify the native GUI close path, complete dependency review and secure worker process-tree isolation, and establish a typed local service contract with one real ecosystem consumer. Expand to DOCX/PDF only against that contract, not as an end in itself.
 
 The desktop SQLite benchmark now uses cooperative job ownership and checks cancellation between queries. The desktop event bridge continues after lagged broadcast messages rather than permanently exiting; consumers still need snapshot-based reconciliation for lost events.
+
+## Ecosystem direction checkpoint — 2026-12-14
+
+Chronos is a reusable execution authority, not the Astra Workspace application. Preserve the original desktop as an administration and diagnostics client of the core. Keep Craft adapters in their separate Cargo workspace; do not move editor engines, mail accounts, document ownership, or agent orchestration into Chronos. Each subsequent core change should identify the ecosystem operation or reliability invariant it enables.
+
+| Boundary | Current state | Next useful deliverable |
+| --- | --- | --- |
+| chronos-core | Native scheduler, shared admission, lifecycle, storage and sampler | Maintain compatibility and test execution ownership |
+| Native desktop | Original Tauri client, drain hook implemented | Verify actual GUI startup/close, including busy-close follow-up |
+| Craft native adapter | CSV/MIME parser calls and Linux limited worker | Secure worker boundary and typed operation contract |
+| WorkCraft/ArtCraft | Upstream architecture studied; no live integration | One actual editor/attachment workflow through Chronos |
+| MailCraft/Stalwart or independent communications layer | Candidate architecture; not selected/deployed | Authorized message/attachment ingestion, no transport duplication |
+| Astra Studio, Muse, Thor | Ecosystem consumers, not wired to this branch | Scoped operation requests, result/status/cancel contract |
+| Browser WASM/WebGPU | Separate execution domain, not covered by native governor | Host-specific policy and telemetry, not fictitious native permits |
+
+The next cross-application vertical slice should be a local authorized CSV or EML input, a typed profile request to a single native Chronos authority, resource-limited worker execution, and a bounded result with job identity/status/cancellation returned to a real consumer. Do not expose remote hostile file processing until privilege and process-tree isolation are addressed. Cloudflare Workers are a separate deployment target; native subprocess controls are not available there.
+
+Documentation index: [runtime map](RUNTIME_SYSTEM_MAP.md), [core stabilization](CORE_STABILIZATION.md), [workspace review](WORKSPACE_REVIEW.md), [two-pass retrospective](DOUBLE_REVIEW_2026-12-14.md), [native exit and limited workers](HIGH_PRIORITY_RUNTIME_2026-12-14.md), [initial runtime contract](WORKSPACE_RUNTIME.md). Historical reports retain their original evidence; latest status belongs to the PR and exact CI run. Transferable lessons: https://github.com/Rodolfopr92/astra-engineering-lessons-skill/blob/main/references/chronos-rust-runtime-lifecycle.md .
+
+At this checkpoint, code run 77 (ad8c5fe) core-fast, frontend and complete Craft integration jobs passed; native embedded desktop build was in progress. This is not a GUI smoke success claim. No merge, deployment or new ecosystem dependency.
