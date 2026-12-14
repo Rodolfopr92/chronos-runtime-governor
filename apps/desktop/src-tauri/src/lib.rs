@@ -43,6 +43,11 @@ struct BenchmarkEnvelope {
 // It reads only the fixed runtime discovery path, never a renderer-supplied
 // socket, credential, or arbitrary filesystem path.
 #[tauri::command]
+fn shared_service_supported() -> bool {
+    cfg!(target_os = "linux")
+}
+
+#[tauri::command]
 async fn shared_service_snapshot(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "linux")]
     {
@@ -61,6 +66,8 @@ async fn shared_service_snapshot(state: State<'_, AppState>) -> Result<serde_jso
                 .map_err(|error| error.to_string())?;
             let snapshot = client.snapshot().map_err(|error| error.to_string())?;
             Ok(serde_json::json!({
+                "generation": client.generation(),
+                "receivedAt": Utc::now().to_rfc3339(),
                 "availableSlots": snapshot.available_slots,
                 "availableMemoryMib": snapshot.available_memory_mib,
                 "completed": snapshot.completed,
@@ -296,6 +303,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             governor_snapshot,
+            shared_service_supported,
             shared_service_snapshot,
             launch_demo_workload,
             cancel_job,
