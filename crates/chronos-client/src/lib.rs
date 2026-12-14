@@ -82,6 +82,18 @@ pub struct Snapshot {
     pub applications: Vec<Application>,
 }
 
+/// Reservation statistics, not job completion or measured resource usage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdmissionMetrics {
+    pub waiting: u64,
+    pub admitted: u64,
+    pub rejected: u64,
+    pub timed_out: u64,
+    pub abandoned: u64,
+    pub peak_waiting: u64,
+    pub max_wait_usec: u64,
+}
+
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
