@@ -7,6 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -113,6 +114,35 @@ pub struct TrackedOutput<T> {
     pub output: T,
 }
 
+/// An owned job. Dropping this handle detaches the observer, not the work.
+/// Cancellation is cooperative: the task must stop and return Cancelled.
+pub struct CooperativeJob<T> {
+    id: Uuid,
+    token: CancellationToken,
+    join: JoinHandle<ChronosResult<T>>,
+}
+
+impl<T> CooperativeJob<T> {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn cancel(&self) {
+        self.token.cancel();
+    }
+
+    pub async fn wait(self) -> ChronosResult<TrackedOutput<T>> {
+        let output = self
+            .join
+            .await
+            .map_err(|_| ChronosError::WorkloadFailed("job supervisor stopped".into()))??;
+        Ok(TrackedOutput {
+            job_id: self.id,
+            output,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 struct Counters {
     sequence: u64,
@@ -193,6 +223,48 @@ impl Governor {
         Ok(TrackedOutput { job_id, output })
     }
 
+    /// Submit an owned, cancellation-aware job from a Tokio runtime.
+    /// The task receives a token and must return only after all its work has stopped.
+    /// Unlike run_guarded, cancelling does not drop the task's future or release
+    /// its permit early. A successful return remains success even if cancellation
+    /// was requested concurrently with completion.
+    pub fn submit_cooperative<T, F, Fut>(
+        &self,
+        request: WorkloadRequest,
+        task: F,
+    ) -> ChronosResult<CooperativeJob<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(CancellationToken) -> Fut + Send + 'static,
+        Fut: Future<Output = ChronosResult<T>> + Send + 'static,
+    {
+        let runtime = tokio::runtime::Handle::try_current()
+            .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
+        let id = Uuid::new_v4();
+        let token = CancellationToken::new();
+        let supervisor_token = token.clone();
+        let governor = self.clone();
+        let join = runtime.spawn(async move {
+            governor
+                .register_with(id, &request, supervisor_token)
+                .await;
+            governor
+                .run_registered_with(id, request, move |token| async move {
+                    if token.is_cancelled() {
+                        return Err(ChronosError::Cancelled);
+                    }
+                    // Isolate a task panic so the supervisor can record a terminal state.
+                    tokio::spawn(async move { task(token).await })
+                        .await
+                        .map_err(|_| {
+                            ChronosError::WorkloadFailed("workspace task panicked or stopped".into())
+                        })?
+                })
+                .await
+        });
+        Ok(CooperativeJob { id, token, join })
+    }
+
     pub async fn cancel(&self, job_id: Uuid) -> ChronosResult<()> {
         let token = self
             .cancellations
@@ -231,6 +303,17 @@ impl Governor {
 
     async fn register(&self, request: &WorkloadRequest) -> Uuid {
         let job_id = Uuid::new_v4();
+        self.register_with(job_id, request, CancellationToken::new())
+            .await;
+        job_id
+    }
+
+    async fn register_with(
+        &self,
+        job_id: Uuid,
+        request: &WorkloadRequest,
+        token: CancellationToken,
+    ) {
         let job = JobSnapshot {
             id: job_id,
             label: request.label.clone(),
@@ -244,32 +327,37 @@ impl Governor {
             run_ms: None,
             error: None,
         };
-        self.jobs.write().await.insert(job_id, job.clone());
-        self.cancellations
-            .write()
-            .await
-            .insert(job_id, CancellationToken::new());
-        let expired = {
+        {
+            // Same lock order as snapshot and history pruning. Never evict live jobs.
             let mut order = self.order.write().await;
-            order.push_back(job_id);
-            let mut expired = Vec::new();
-            while order.len() > self.config.retained_jobs {
-                if let Some(oldest) = order.pop_front() {
-                    expired.push(oldest);
-                }
-            }
-            expired
-        };
-        if !expired.is_empty() {
             let mut jobs = self.jobs.write().await;
             let mut cancellations = self.cancellations.write().await;
-            for oldest in expired {
-                jobs.remove(&oldest);
-                cancellations.remove(&oldest);
-            }
+            jobs.insert(job_id, job.clone());
+            cancellations.insert(job_id, token);
+            order.push_back(job_id);
         }
         self.emit(job).await;
-        job_id
+    }
+
+    async fn prune_history(&self) {
+        let mut order = self.order.write().await;
+        let mut jobs = self.jobs.write().await;
+        let terminal =
+            |job: &JobSnapshot| !matches!(job.state, JobState::Queued | JobState::Running);
+        let mut excess = jobs
+            .values()
+            .filter(|job| terminal(job))
+            .count()
+            .saturating_sub(self.config.retained_jobs);
+        order.retain(|id| {
+            if excess > 0 && jobs.get(id).is_some_and(terminal) {
+                jobs.remove(id);
+                excess -= 1;
+                false
+            } else {
+                true
+            }
+        });
     }
 
     async fn run_registered<T, F>(
@@ -281,6 +369,27 @@ impl Governor {
     where
         T: Send,
         F: Future<Output = ChronosResult<T>> + Send,
+    {
+        self.run_registered_with(job_id, request, |token| async move {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(ChronosError::Cancelled),
+                output = task => output,
+            }
+        })
+        .await
+    }
+
+    async fn run_registered_with<T, F, Fut>(
+        &self,
+        job_id: Uuid,
+        request: WorkloadRequest,
+        task: F,
+    ) -> ChronosResult<T>
+    where
+        T: Send,
+        F: FnOnce(CancellationToken) -> Fut + Send,
+        Fut: Future<Output = ChronosResult<T>> + Send,
     {
         let token = self
             .cancellations
@@ -294,6 +403,7 @@ impl Governor {
         let acquire = semaphore.acquire_owned();
 
         let permit: OwnedSemaphorePermit = tokio::select! {
+            biased;
             _ = token.cancelled() => {
                 self.finish(job_id, JobState::Cancelled, None, Some("cancelled while queued".into()), Some(queued.elapsed().as_millis() as u64)).await;
                 self.cancellations.write().await.remove(&job_id);
@@ -325,10 +435,7 @@ impl Governor {
         self.mark_running(job_id, wait_ms).await;
         let running = Instant::now();
 
-        let result = tokio::select! {
-            _ = token.cancelled() => Err(ChronosError::Cancelled),
-            output = task => output,
-        };
+        let result = task(token).await;
 
         drop(permit);
         let run_ms = running.elapsed().as_millis() as u64;
@@ -451,6 +558,7 @@ impl Governor {
             }
         }
         self.emit(job).await;
+        self.prune_history().await;
     }
 
     async fn emit(&self, job: JobSnapshot) {
