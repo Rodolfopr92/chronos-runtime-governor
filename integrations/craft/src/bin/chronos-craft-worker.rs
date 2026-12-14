@@ -4,10 +4,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::fs::File;
     use tokio_util::sync::CancellationToken;
 
-    let mode = std::env::args().nth(1).ok_or("missing worker mode")?;
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next().ok_or("missing worker mode")?;
+    if mode == "--join-cgroup" {
+        let group = args.next().ok_or("missing worker cgroup")?;
+        let executable = args.next().ok_or("missing worker executable")?;
+        let parser = args.next().ok_or("missing parser mode")?;
+        chronos_craft::isolated::launch_sandbox(
+            std::path::Path::new(&group),
+            std::path::Path::new(&executable),
+            parser.to_str().ok_or("invalid parser mode")?,
+        )?;
+        return Err("launcher returned without exec".into());
+    }
+    let mode = mode.to_str().ok_or("invalid worker mode")?;
     let file = File::open("/proc/self/fd/0")?;
     let token = CancellationToken::new();
-    match mode.as_str() {
+    match mode {
         "csv" => {
             let p = chronos_craft::profile_csv(file, &token)?;
             println!(
