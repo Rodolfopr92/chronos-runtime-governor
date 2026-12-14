@@ -136,6 +136,36 @@ impl IsolatedCraft {
     }
 }
 
+/// Check the actual strict worker before publishing service readiness.
+/// Probe is a fixed diagnostic, never a client-selectable operation.
+pub(crate) fn verify_sandbox(executable: &Path, parent: &Path) -> ChronosResult<()> {
+    let worker = IsolatedCraft::sandboxed(executable, parent)?;
+    let file = tempfile::tempfile().map_err(|_| failed("probe input unavailable"))?;
+    let response = run_worker(
+        &worker.executable,
+        "probe",
+        file,
+        &CancellationToken::new(),
+        WALL_TIME,
+        worker.cgroup_parent.as_deref(),
+    )?;
+    let mut words = response.split_whitespace();
+    if words.next() != Some("probe") {
+        return Err(failed("invalid sandbox probe"));
+    }
+    for namespace in ["mnt", "pid", "net"] {
+        let host = std::fs::read_link(format!("/proc/self/ns/{namespace}"))
+            .map_err(|_| failed("host namespace unavailable"))?;
+        if words.next().is_none_or(|value| host.as_os_str() == value) {
+            return Err(failed("sandbox namespace not isolated"));
+        }
+    }
+    if words.next().is_some() {
+        return Err(failed("invalid sandbox probe"));
+    }
+    Ok(())
+}
+
 fn numbers(response: &str, mode: &str, count: usize) -> ChronosResult<Vec<usize>> {
     let mut words = response.split_whitespace();
     if words.next() != Some(mode) {
@@ -226,7 +256,9 @@ fn run_worker(
             return Err(ChronosError::Cancelled);
         }
         if let Some(group) = &group
-            && group.cpu_usage_usec().map_err(|_| failed("worker CPU accounting unavailable"))?
+            && group
+                .cpu_usage_usec()
+                .map_err(|_| failed("worker CPU accounting unavailable"))?
                 >= CPU_SECONDS * 1_000_000
         {
             return Err(failed("worker group CPU budget exceeded"));
@@ -277,7 +309,7 @@ fn limits(command: &mut Command) -> &mut Command {
 #[doc(hidden)]
 pub fn launch_sandbox(group: &Path, executable: &Path, mode: &str) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
-    if !matches!(mode, "csv" | "mail") {
+    if !matches!(mode, "csv" | "mail" | "probe") {
         return Err(std::io::Error::other("invalid parser mode"));
     }
     std::fs::write(group.join("cgroup.procs"), std::process::id().to_string())?;
