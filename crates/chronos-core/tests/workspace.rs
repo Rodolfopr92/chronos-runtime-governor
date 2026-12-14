@@ -215,3 +215,60 @@ async fn concurrent_events_are_monotonic_and_terminal_once() {
     }
     assert_eq!(governor.snapshot().await.total_completed, 32);
 }
+
+#[tokio::test]
+async fn independent_handles_cannot_multiply_a_governors_budget() {
+    let governor = Governor::default();
+    let limits = WorkspaceLimits {
+        max_outstanding: 2,
+        memory_budget_mb: 100,
+    };
+    let a = WorkspaceRuntime::new(governor.clone(), limits).unwrap();
+    let b = WorkspaceRuntime::new(governor.clone(), limits).unwrap();
+    let (release, held) = oneshot::channel::<()>();
+    let job = a
+        .submit(WorkspaceOperation::Indexing, 80, |_| async move {
+            held.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    drop(a);
+    assert_eq!(b.capacity().available_memory_mb, 20);
+    assert!(b
+        .submit(WorkspaceOperation::FileSync, 30, |_| async { Ok(()) })
+        .is_err());
+    assert!(WorkspaceRuntime::new(governor, WorkspaceLimits::default()).is_err());
+    release.send(()).unwrap();
+    job.wait().await.unwrap();
+    assert_eq!(b.capacity().available_memory_mb, 100);
+}
+
+#[tokio::test]
+async fn queued_cancel_releases_reservation_without_invoking_task() {
+    let governor = Governor::default();
+    let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap();
+    let (started, ready) = oneshot::channel();
+    let (release, held) = oneshot::channel();
+    let first = runtime
+        .submit(WorkspaceOperation::DocumentConversion, 100, |_| async move {
+            started.send(()).unwrap();
+            held.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    ready.await.unwrap();
+    let queued = runtime
+        .submit(WorkspaceOperation::AiInference, 200, |_| async {
+            panic!("cancelled queued job executed");
+            #[allow(unreachable_code)]
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(runtime.capacity().available_memory_mb, 212);
+    queued.cancel();
+    assert!(matches!(queued.wait().await, Err(ChronosError::Cancelled)));
+    assert_eq!(runtime.capacity().available_memory_mb, 412);
+    release.send(()).unwrap();
+    first.wait().await.unwrap();
+    assert_eq!(runtime.capacity().available_memory_mb, 512);
+}
