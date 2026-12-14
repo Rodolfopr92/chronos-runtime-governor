@@ -73,7 +73,9 @@ impl ResourceProfile {
             || self.max_input_bytes == 0
             || self.max_output_bytes == 0
         {
-            return Err(ChronosError::WorkloadFailed("invalid offline resource profile".into()));
+            return Err(ChronosError::WorkloadFailed(
+                "invalid offline resource profile".into(),
+            ));
         }
         Ok(())
     }
@@ -90,7 +92,9 @@ impl ResourceProfile {
             || caps.input_output == Enforcement::Unsupported
             || (self.gpu_memory_mib != 0 && caps.gpu_memory != Enforcement::Kernel)
         {
-            return Err(ChronosError::WorkloadFailed("required resource enforcement unavailable".into()));
+            return Err(ChronosError::WorkloadFailed(
+                "required resource enforcement unavailable".into(),
+            ));
         }
         Ok(())
     }
