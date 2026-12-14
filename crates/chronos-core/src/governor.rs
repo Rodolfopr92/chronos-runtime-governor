@@ -134,10 +134,9 @@ impl<T> CooperativeJob<T> {
     }
 
     pub async fn wait(self) -> ChronosResult<TrackedOutput<T>> {
-        let output = self
-            .join
-            .await
-            .map_err(|_| ChronosError::WorkloadFailed("job execution panicked or stopped".into()))??;
+        let output = self.join.await.map_err(|_| {
+            ChronosError::WorkloadFailed("job execution panicked or stopped".into())
+        })??;
         Ok(TrackedOutput {
             job_id: self.id,
             output,
