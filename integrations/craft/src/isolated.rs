@@ -1,6 +1,6 @@
 //! Linux-only, resource-limited subprocess adapter for the trusted Craft worker.
 //! No shell, user-selected executable, network sandbox or descendant guarantee.
-use crate::{check_file, failed, mime::MailProfile, CsvProfile, MAX_BYTES};
+use crate::{CsvProfile, MAX_BYTES, check_file, failed, mime::MailProfile};
 use chronos_core::governor::CooperativeJob;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
 use std::fs::File;
@@ -27,7 +27,9 @@ impl IsolatedCraft {
         if !executable.is_absolute() {
             return Err(failed("worker path must be absolute"));
         }
-        let executable = executable.canonicalize().map_err(|_| failed("worker unavailable"))?;
+        let executable = executable
+            .canonicalize()
+            .map_err(|_| failed("worker unavailable"))?;
         if !executable.is_file() || !Path::new("/usr/bin/prlimit").is_file() {
             return Err(failed("worker or Linux prlimit unavailable"));
         }
@@ -44,12 +46,19 @@ impl IsolatedCraft {
         runtime.submit_blocking(WorkspaceOperation::Indexing, 144, move |token| {
             let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME)?;
             let v = numbers(&response, "csv", 4)?;
-            let delimiter = u32::try_from(v[3]).ok().and_then(char::from_u32)
+            let delimiter = u32::try_from(v[3])
+                .ok()
+                .and_then(char::from_u32)
                 .ok_or_else(|| failed("invalid worker delimiter"))?;
             if v[0] > MAX_BYTES || v[1] > 100_000 || v[2] > 256 {
                 return Err(failed("invalid worker CSV counts"));
             }
-            Ok(CsvProfile { bytes: v[0], records: v[1], max_fields: v[2], delimiter })
+            Ok(CsvProfile {
+                bytes: v[0],
+                records: v[1],
+                max_fields: v[2],
+                delimiter,
+            })
         })
     }
 
@@ -60,17 +69,25 @@ impl IsolatedCraft {
     ) -> ChronosResult<CooperativeJob<MailProfile>> {
         check_file(&file)?;
         let worker = self.clone();
-        runtime.submit_blocking(WorkspaceOperation::AttachmentProcessing, 144, move |token| {
-            let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME)?;
-            let v = numbers(&response, "mail", 5)?;
-            if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2] {
-                return Err(failed("invalid worker mail counts"));
-            }
-            Ok(MailProfile {
-                input_bytes: v[0], leaf_parts: v[1], decoded_bytes: v[2],
-                attachment_candidates: v[3], attachment_bytes: v[4],
-            })
-        })
+        runtime.submit_blocking(
+            WorkspaceOperation::AttachmentProcessing,
+            144,
+            move |token| {
+                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME)?;
+                let v = numbers(&response, "mail", 5)?;
+                if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2]
+                {
+                    return Err(failed("invalid worker mail counts"));
+                }
+                Ok(MailProfile {
+                    input_bytes: v[0],
+                    leaf_parts: v[1],
+                    decoded_bytes: v[2],
+                    attachment_candidates: v[3],
+                    attachment_bytes: v[4],
+                })
+            },
+        )
     }
 }
 
@@ -79,7 +96,11 @@ fn numbers(response: &str, mode: &str, count: usize) -> ChronosResult<Vec<usize>
     if words.next() != Some(mode) {
         return Err(failed("invalid worker response"));
     }
-    let values = words.map(|word| word.parse::<usize>().map_err(|_| failed("invalid worker number")))
+    let values = words
+        .map(|word| {
+            word.parse::<usize>()
+                .map_err(|_| failed("invalid worker number"))
+        })
         .collect::<ChronosResult<Vec<_>>>()?;
     if values.len() != count {
         return Err(failed("invalid worker response length"));
@@ -109,11 +130,17 @@ fn run_worker(
         return Err(ChronosError::Cancelled);
     }
     check_file(&file)?;
-    if file.stream_position().map_err(|_| failed("cannot inspect input position"))? != 0 {
+    if file
+        .stream_position()
+        .map_err(|_| failed("cannot inspect input position"))?
+        != 0
+    {
         return Err(failed("worker input must start at byte zero"));
     }
     let mut output = tempfile::tempfile().map_err(|_| failed("cannot create anonymous output"))?;
-    let stdout = output.try_clone().map_err(|_| failed("cannot duplicate output"))?;
+    let stdout = output
+        .try_clone()
+        .map_err(|_| failed("cannot duplicate output"))?;
     let child = Command::new("/usr/bin/prlimit")
         .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
         .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
@@ -137,7 +164,13 @@ fn run_worker(
         if start.elapsed() >= wall_time {
             return Err(failed("worker wall deadline exceeded"));
         }
-        if let Some(status) = child.0.as_mut().unwrap().try_wait().map_err(|_| failed("worker wait failed"))? {
+        if let Some(status) = child
+            .0
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .map_err(|_| failed("worker wait failed"))?
+        {
             child.0.take();
             if !status.success() {
                 return Err(failed("limited worker failed"));
@@ -146,9 +179,14 @@ fn run_worker(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    output.rewind().map_err(|_| failed("cannot rewind worker output"))?;
+    output
+        .rewind()
+        .map_err(|_| failed("cannot rewind worker output"))?;
     let mut response = String::new();
-    output.take(MAX_OUTPUT + 1).read_to_string(&mut response).map_err(|_| failed("invalid worker output"))?;
+    output
+        .take(MAX_OUTPUT + 1)
+        .read_to_string(&mut response)
+        .map_err(|_| failed("invalid worker output"))?;
     if response.len() as u64 > MAX_OUTPUT {
         return Err(failed("worker output too large"));
     }
@@ -161,15 +199,27 @@ mod tests {
 
     #[test]
     fn deadline_kills_and_reaps_trusted_single_child() {
-        let result = run_worker(Path::new("/usr/bin/sleep"), "5", tempfile::tempfile().unwrap(),
-            &CancellationToken::new(), Duration::from_millis(30));
-        assert!(matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline")));
+        let result = run_worker(
+            Path::new("/usr/bin/sleep"),
+            "5",
+            tempfile::tempfile().unwrap(),
+            &CancellationToken::new(),
+            Duration::from_millis(30),
+        );
+        assert!(
+            matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline"))
+        );
     }
 
     #[test]
     fn output_limit_rejects_unbounded_writer() {
-        let result = run_worker(Path::new("/usr/bin/yes"), "x", tempfile::tempfile().unwrap(),
-            &CancellationToken::new(), Duration::from_secs(2));
+        let result = run_worker(
+            Path::new("/usr/bin/yes"),
+            "x",
+            tempfile::tempfile().unwrap(),
+            &CancellationToken::new(),
+            Duration::from_secs(2),
+        );
         assert!(result.is_err());
     }
 }
