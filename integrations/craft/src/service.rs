@@ -63,8 +63,8 @@ fn other(message: &str) -> io::Error {
     io::Error::other(message.to_owned())
 }
 
-// SAFETY: geteuid takes no arguments and has no memory preconditions.
 fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments and has no memory preconditions.
     unsafe { libc::geteuid() }
 }
 
@@ -146,6 +146,8 @@ impl LocalService {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
+        crate::isolated::verify_sandbox(worker, cgroup_parent)
+            .map_err(|_| other("sandbox startup probe failed"))?;
         let directory = tempfile::Builder::new()
             .prefix("chronos-")
             .tempdir_in(&parent)?;
@@ -365,7 +367,7 @@ fn session(
     {
         return stream.write_all(b"ERR application-busy\n");
     }
-    let _lease = SessionLease(&client.active);
+    let lease = SessionLease(&client.active);
     let mut file = tempfile::tempfile()?;
     let mut buffer = [0u8; 16384];
     while remaining != 0 {
@@ -415,12 +417,15 @@ fn session(
                         p.attachment_bytes
                     ),
                 };
+                drop(lease);
                 return stream.write_all(output.as_bytes());
             }
             Ok(Err(chronos_core::ChronosError::Cancelled)) => {
+                drop(lease);
                 return stream.write_all(format!("CANCELLED {id}\n").as_bytes());
             }
             Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                drop(lease);
                 return stream.write_all(format!("FAILED {id}\n").as_bytes());
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
