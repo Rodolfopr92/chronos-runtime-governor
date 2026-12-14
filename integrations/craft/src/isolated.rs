@@ -51,7 +51,7 @@ impl IsolatedCraft {
         }
         let parent =
             validate_parent(cgroup_parent).map_err(|_| failed("cgroup delegation unavailable"))?;
-        let probe = Group::create(&parent).map_err(|_| failed("cgroup policy unavailable"))?;
+        let probe = Group::create(&parent, crate::profiles::profile("probe")).map_err(|_| failed("cgroup policy unavailable"))?;
         drop(probe);
         worker.cgroup_parent = Some(parent);
         Ok(worker)
@@ -103,7 +103,7 @@ impl IsolatedCraft {
                 "csv",
                 file,
                 &token,
-                WALL_TIME,
+                Duration::from_millis(crate::profiles::profile("csv").wall_time_ms),
                 worker.cgroup_parent.as_deref(),
             )?;
             let v = numbers(&response, "csv", 4)?;
@@ -164,7 +164,7 @@ impl IsolatedCraft {
                     "mail",
                     file,
                     &token,
-                    WALL_TIME,
+                    Duration::from_millis(crate::profiles::profile("mail").wall_time_ms),
                     worker.cgroup_parent.as_deref(),
                 )?;
                 let v = numbers(&response, "mail", 5)?;
@@ -307,7 +307,7 @@ fn run_worker(
     // Declared before the child guard: on unwind the direct child is reaped
     // first, then the whole cgroup is killed/drained before returning.
     let group = cgroup_parent
-        .map(Group::create)
+        .map(|parent| Group::create(parent, crate::profiles::profile(mode)))
         .transpose()
         .map_err(|_| failed("cannot allocate worker cgroup"))?;
     let mut command = if let Some(group) = &group {
@@ -334,6 +334,7 @@ fn run_worker(
         .map_err(|_| failed("cannot launch limited worker"))?;
     let mut child = Reap(Some(child));
     let start = Instant::now();
+    let cpu_budget_ms = if cgroup_parent.is_some() { crate::profiles::profile(mode).cpu_time_ms } else { CPU_SECONDS * 1000 };
     loop {
         if token.is_cancelled() {
             return Err(ChronosError::Cancelled);
@@ -342,7 +343,7 @@ fn run_worker(
             && group
                 .cpu_usage_usec()
                 .map_err(|_| failed("worker CPU accounting unavailable"))?
-                >= CPU_SECONDS * 1_000_000
+                >= cpu_budget_ms * 1000
         {
             return Err(failed("worker group CPU budget exceeded"));
         }
