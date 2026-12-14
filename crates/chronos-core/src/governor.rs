@@ -180,6 +180,13 @@ impl Drop for JobGuard {
     }
 }
 
+// Field drop order matters: finalize a dropped running future before returning
+// its class permit. The outer registration guard remains an idempotent fallback.
+struct RunningPermit {
+    _guard: JobGuard,
+    _permit: OwnedSemaphorePermit,
+}
+
 #[derive(Clone)]
 pub struct Governor {
     config: Arc<GovernorConfig>,
@@ -520,13 +527,19 @@ impl Governor {
             }
         };
 
+        let running_permit = RunningPermit {
+            _guard: JobGuard {
+                governor: self.clone(),
+                id: job_id,
+            },
+            _permit: permit,
+        };
         let wait_ms = queued.elapsed().as_millis() as u64;
         self.mark_running(job_id, wait_ms);
         let running = Instant::now();
 
         let result = task(token).await;
 
-        drop(permit);
         let run_ms = running.elapsed().as_millis() as u64;
         match &result {
             Ok(_) => {
@@ -557,6 +570,7 @@ impl Governor {
                 );
             }
         }
+        drop(running_permit);
         result
     }
 
