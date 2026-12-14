@@ -9,6 +9,7 @@ pub mod error;
 pub mod governor;
 pub mod health;
 pub mod sampler;
+pub mod policy;
 pub mod workspace;
 
 pub use config::{GovernorConfig, PoolPolicy};
