@@ -398,8 +398,14 @@ fn session(
         let stats = control.1.admission_snapshot();
         return writeln!(
             stream,
-            "ADMISSION 2 {} {} {} {} {}",
-            stats.waiting, stats.admitted, stats.rejected, stats.timed_out, stats.abandoned,
+            "ADMISSION 2 {} {} {} {} {} {} {}",
+            stats.waiting,
+            stats.admitted,
+            stats.rejected,
+            stats.timed_out,
+            stats.abandoned,
+            stats.peak_waiting,
+            stats.max_wait_usec,
         );
     }
     if words[3] == "monitor" && words[4] == "0" && client.monitor {
