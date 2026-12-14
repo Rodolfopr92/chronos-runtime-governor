@@ -13,10 +13,10 @@ pub(crate) const STRICT_CAPABILITIES: BackendCapabilities = BackendCapabilities 
     gpu_memory: Enforcement::Unsupported,
 };
 
-pub(crate) const fn profile(mode: &str) -> ResourceProfile {
+pub(crate) fn profile(mode: &str) -> ResourceProfile {
     // Both currently supported operations intentionally retain the verified
     // default; distinct entries allow later measured policy differentiation.
-    let _ = mode;
+    assert!(matches!(mode, "csv" | "mail" | "probe"), "trusted operation registry");
     ResourceProfile {
         domain: ExecutionDomain::Offline,
         reservation_mib: 192,
