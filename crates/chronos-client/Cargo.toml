@@ -9,4 +9,4 @@ publish = false
 [dependencies]
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["fs", "net"] }
+rustix = { version = "1", features = ["fs", "net", "process"] }
