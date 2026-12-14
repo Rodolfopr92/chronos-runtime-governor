@@ -109,7 +109,9 @@ mod tests {
             MEMORY_MAX.to_string()
         );
         assert_eq!(
-            fs::read_to_string(path.join("memory.swap.max")).unwrap().trim(),
+            fs::read_to_string(path.join("memory.swap.max"))
+                .unwrap()
+                .trim(),
             "0"
         );
         assert_eq!(
