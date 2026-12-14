@@ -47,7 +47,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
             .arg(parent.path())
             .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
             .arg(&cgroup_parent)
-            .args(["gridcraft:csv", "mailcraft:mail"])
+            .args(["gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -77,6 +77,21 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
         .unwrap();
     assert!(!duplicate.status.success());
     assert!(parent.path().join("current").exists());
+
+    let grid_sdk = chronos_client::Client::discover(parent.path(), "gridcraft").unwrap();
+    let caps = grid_sdk.capabilities().unwrap();
+    assert!(caps.csv && !caps.mail && !caps.monitor);
+    assert!(matches!(
+        grid_sdk.snapshot(),
+        Err(chronos_client::Error::Rejected(
+            chronos_client::Rejection::Unsupported
+        ))
+    ));
+    let monitor = chronos_client::Client::discover(parent.path(), "chronos-monitor").unwrap();
+    assert!(monitor.capabilities().unwrap().monitor);
+    let state = monitor.snapshot().unwrap();
+    assert_eq!(state.available_memory_mib, 512);
+    assert_eq!(state.applications.len(), 2);
 
     let mut denied = open(directory, "gridcraft", &grid, "mail", b"");
     assert_eq!(line(&mut denied), "ERR operation\n");
@@ -159,6 +174,31 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
         .unwrap();
     writeln!(oversized, "CHRONOS/1 gridcraft {grid} csv 8388609").unwrap();
     assert_eq!(line(&mut BufReader::new(oversized)), "ERR size\n");
+
+    let background = grid_sdk
+        .start(
+            chronos_client::Operation::Csv,
+            std::fs::File::open(parent.path().join("sample.csv")).unwrap(),
+        )
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut accepted = false;
+    loop {
+        match background.try_recv() {
+            Ok(Ok(chronos_client::Event::Accepted(_))) => accepted = true,
+            Ok(Ok(chronos_client::Event::Completed(
+                _,
+                chronos_client::Profile::Csv { records: 2, .. },
+            ))) => break,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            other => panic!("unexpected SDK event: {other:?}"),
+        }
+    }
+    assert!(accepted);
+    assert!(monitor.snapshot().unwrap().completed >= 5);
 
     // A small mixed-client soak checks repeated release and re-admission.
     // This is not a throughput benchmark or proof against hostile input.
