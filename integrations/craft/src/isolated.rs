@@ -51,7 +51,8 @@ impl IsolatedCraft {
         }
         let parent =
             validate_parent(cgroup_parent).map_err(|_| failed("cgroup delegation unavailable"))?;
-        let probe = Group::create(&parent, crate::profiles::profile("probe")).map_err(|_| failed("cgroup policy unavailable"))?;
+        let probe = Group::create(&parent, crate::profiles::profile("probe"))
+            .map_err(|_| failed("cgroup policy unavailable"))?;
         drop(probe);
         worker.cgroup_parent = Some(parent);
         Ok(worker)
@@ -86,16 +87,21 @@ impl IsolatedCraft {
         cancel: &CancellationToken,
     ) -> ChronosResult<CooperativeJob<CsvProfile>> {
         check_file(&file)?;
-        runtime.submit_blocking_fair(
-            WorkspaceOperation::Indexing,
-            self.reservation("csv"),
-            timeout,
-            cancel,
-            self.csv_task(file),
-        ).await
+        runtime
+            .submit_blocking_fair(
+                WorkspaceOperation::Indexing,
+                self.reservation("csv"),
+                timeout,
+                cancel,
+                self.csv_task(file),
+            )
+            .await
     }
 
-    fn csv_task(&self, file: File) -> impl FnOnce(CancellationToken) -> ChronosResult<CsvProfile> + Send + 'static {
+    fn csv_task(
+        &self,
+        file: File,
+    ) -> impl FnOnce(CancellationToken) -> ChronosResult<CsvProfile> + Send + 'static {
         let worker = self.clone();
         move |token| {
             let response = run_worker(
@@ -123,7 +129,7 @@ impl IsolatedCraft {
                 max_fields: v[2],
                 delimiter,
             })
-}
+        }
     }
 
     pub fn mail(
@@ -147,45 +153,49 @@ impl IsolatedCraft {
         cancel: &CancellationToken,
     ) -> ChronosResult<CooperativeJob<MailProfile>> {
         check_file(&file)?;
-        runtime.submit_blocking_fair(
-            WorkspaceOperation::AttachmentProcessing,
-            self.reservation("mail"),
-            timeout,
-            cancel,
-            self.mail_task(file),
-        ).await
+        runtime
+            .submit_blocking_fair(
+                WorkspaceOperation::AttachmentProcessing,
+                self.reservation("mail"),
+                timeout,
+                cancel,
+                self.mail_task(file),
+            )
+            .await
     }
 
-    fn mail_task(&self, file: File) -> impl FnOnce(CancellationToken) -> ChronosResult<MailProfile> + Send + 'static {
+    fn mail_task(
+        &self,
+        file: File,
+    ) -> impl FnOnce(CancellationToken) -> ChronosResult<MailProfile> + Send + 'static {
         let worker = self.clone();
         move |token| {
-                let response = run_worker(
-                    &worker.executable,
-                    "mail",
-                    file,
-                    &token,
-                    Duration::from_millis(crate::profiles::profile("mail").wall_time_ms),
-                    worker.cgroup_parent.as_deref(),
-                )?;
-                let v = numbers(&response, "mail", 5)?;
-                if v[0] > MAX_BYTES
-                    || v[1] > chronos_client::MAX_MAIL_PARTS
-                    || v[2] > MAX_BYTES
-                    || v[3] > v[1]
-                    || v[4] > v[2]
-                {
-                    return Err(failed("invalid worker mail counts"));
-                }
-                Ok(MailProfile {
-                    input_bytes: v[0],
-                    leaf_parts: v[1],
-                    decoded_bytes: v[2],
-                    attachment_candidates: v[3],
-                    attachment_bytes: v[4],
-                })
-}
+            let response = run_worker(
+                &worker.executable,
+                "mail",
+                file,
+                &token,
+                Duration::from_millis(crate::profiles::profile("mail").wall_time_ms),
+                worker.cgroup_parent.as_deref(),
+            )?;
+            let v = numbers(&response, "mail", 5)?;
+            if v[0] > MAX_BYTES
+                || v[1] > chronos_client::MAX_MAIL_PARTS
+                || v[2] > MAX_BYTES
+                || v[3] > v[1]
+                || v[4] > v[2]
+            {
+                return Err(failed("invalid worker mail counts"));
+            }
+            Ok(MailProfile {
+                input_bytes: v[0],
+                leaf_parts: v[1],
+                decoded_bytes: v[2],
+                attachment_candidates: v[3],
+                attachment_bytes: v[4],
+            })
+        }
     }
-
 }
 
 /// Check the actual strict worker before publishing service readiness.
@@ -334,7 +344,11 @@ fn run_worker(
         .map_err(|_| failed("cannot launch limited worker"))?;
     let mut child = Reap(Some(child));
     let start = Instant::now();
-    let cpu_budget_ms = if cgroup_parent.is_some() { crate::profiles::profile(mode).cpu_time_ms } else { CPU_SECONDS * 1000 };
+    let cpu_budget_ms = if cgroup_parent.is_some() {
+        crate::profiles::profile(mode).cpu_time_ms
+    } else {
+        CPU_SECONDS * 1000
+    };
     loop {
         if token.is_cancelled() {
             return Err(ChronosError::Cancelled);
