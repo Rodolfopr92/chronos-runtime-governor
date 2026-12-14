@@ -68,8 +68,7 @@ pub fn profile_mail(
         let size = part.data().len();
         result.leaf_parts += 1;
         result.decoded_bytes += size;
-        if part.disposition().value.eq_ignore_ascii_case("attachment")
-            || part.file_name().is_some()
+        if part.disposition().value.eq_ignore_ascii_case("attachment") || part.file_name().is_some()
         {
             result.attachment_candidates += 1;
             result.attachment_bytes += size;
