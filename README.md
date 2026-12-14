@@ -44,7 +44,9 @@ flowchart LR
 - **HEAVY** serializes high-memory analytical and inference work.
 - **INGEST** allows two bounded ingestion jobs to overlap.
 - Queue timeouts prevent indefinite waiting.
-- Cancellation interrupts queued or running work.
+- Cancellation stops queued work and requests cooperative cancellation of blocking jobs; capacity is reclaimed when work exits.
+- Native admission bounds active jobs to 256; the default pools remain 1 HEAVY and 2 INGEST.
+- Fast telemetry is independent of cached storage diagnostics. Storage maintenance is serialized and governed.
 - The renderer never owns permits or direct storage access.
 
 ## Run the interactive no-install demo
@@ -64,7 +66,7 @@ npm install
 npm run tauri:dev
 ```
 
-The native app uses the real Rust governor, operating-system sampling, SQLite health diagnostics, and local Vault inspection.
+The native app uses the real Rust governor, operating-system sampling, SQLite health diagnostics, and local Vault inspection. See [core stabilization](docs/CORE_STABILIZATION.md) for regression tests, verification evidence and limits. Memory hints and workspace reservations are estimates, not hard OS resource ceilings.
 
 ## Repository map
 
@@ -90,7 +92,7 @@ The Rust tests target behavior rather than decorative coverage:
 - storage diagnostics redact absolute local paths.
 
 ```bash
-cargo test --workspace
+cargo test --locked --workspace
 npm test
 python3 scripts/validate_repository.py
 ```
