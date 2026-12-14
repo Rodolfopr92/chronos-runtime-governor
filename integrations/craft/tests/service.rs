@@ -45,7 +45,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
             .arg(parent.path())
             .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
             .arg(&cgroup_parent)
-            .args(["gridcraft", "mailcraft"])
+            .args(["gridcraft:csv", "mailcraft:mail"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -58,6 +58,48 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     let directory = Path::new(ready.trim().strip_prefix("READY ").unwrap());
     let grid = std::fs::read_to_string(directory.join("gridcraft.token")).unwrap();
     let mail = std::fs::read_to_string(directory.join("mailcraft.token")).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(parent.path().join("current"))
+            .unwrap()
+            .trim(),
+        directory.file_name().unwrap().to_str().unwrap()
+    );
+    let duplicate = Command::new(env!("CARGO_BIN_EXE_chronos-craft-service"))
+        .arg(parent.path())
+        .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
+        .arg(&cgroup_parent)
+        .arg("gridcraft:csv")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!duplicate.status.success());
+    assert!(parent.path().join("current").exists());
+
+    let mut denied = open(directory, "gridcraft", &grid, "mail", b"");
+    assert_eq!(line(&mut denied), "ERR operation\n");
+    let mut malformed = UnixStream::connect(directory.join("service.sock")).unwrap();
+    malformed
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    malformed.write_all(&[b'x'; 256]).unwrap();
+    assert_eq!(line(&mut BufReader::new(malformed)), "ERR header\n");
+    let mut invalid_size = UnixStream::connect(directory.join("service.sock")).unwrap();
+    invalid_size
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    writeln!(invalid_size, "CHRONOS/1 gridcraft {grid} csv +1").unwrap();
+    assert_eq!(line(&mut BufReader::new(invalid_size)), "ERR size\n");
+
+    // A half-closed incomplete upload is rejected before any worker admission.
+    let mut incomplete = UnixStream::connect(directory.join("service.sock")).unwrap();
+    incomplete
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    writeln!(incomplete, "CHRONOS/1 gridcraft {grid} csv 8").unwrap();
+    incomplete.write_all(b"a,b").unwrap();
+    incomplete.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(line(&mut BufReader::new(incomplete)), "ERR upload\n");
 
     let mut wrong = open(directory, "gridcraft", &mail, "csv", b"");
     assert_eq!(line(&mut wrong), "ERR auth\n");
@@ -127,6 +169,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!directory.exists());
+    assert!(!parent.path().join("current").exists());
     assert!(std::fs::read_dir(cgroup_parent).unwrap().all(|entry| {
         !entry
             .unwrap()
