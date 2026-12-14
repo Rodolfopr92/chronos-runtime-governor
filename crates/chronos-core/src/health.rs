@@ -477,7 +477,9 @@ mod tests {
         service
             .connection()
             .unwrap()
-            .execute_batch("CREATE TABLE sqliteExample (value INTEGER); INSERT INTO sqliteExample VALUES (1);")
+            .execute_batch(
+                "CREATE TABLE sqliteExample (value INTEGER); INSERT INTO sqliteExample VALUES (1);",
+            )
             .unwrap();
         let after = service.snapshot().unwrap();
         assert_eq!(after.database.table_count, before.database.table_count + 1);
