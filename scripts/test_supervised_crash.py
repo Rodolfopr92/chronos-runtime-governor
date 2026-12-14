@@ -34,7 +34,7 @@ def until(fn, seconds=25):
             result = fn()
             if result:
                 return result
-        except (FileNotFoundError, ConnectionRefusedError):
+        except (FileNotFoundError, ConnectionRefusedError, PermissionError):
             pass
         time.sleep(0.05)
     raise AssertionError("timed out waiting for supervised service condition")
