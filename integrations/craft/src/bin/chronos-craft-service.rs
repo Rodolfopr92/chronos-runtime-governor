@@ -9,6 +9,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let parent = args.next().ok_or("missing private runtime parent")?;
     let worker = args.next().ok_or("missing installed worker path")?;
+    let cgroup_parent = args.next().ok_or("missing delegated cgroup parent")?;
     let applications: Vec<_> = args.collect();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -18,6 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         runtime.handle().clone(),
         Path::new(&parent),
         Path::new(&worker),
+        Path::new(&cgroup_parent),
         &applications,
     )?;
     let stop = CancellationToken::new();
