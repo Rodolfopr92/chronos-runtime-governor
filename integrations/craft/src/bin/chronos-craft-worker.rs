@@ -19,7 +19,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let p = chronos_craft::mime::profile_mail(file, &token)?;
             println!(
                 "mail {} {} {} {} {}",
-                p.input_bytes, p.leaf_parts, p.decoded_bytes, p.attachment_candidates, p.attachment_bytes
+                p.input_bytes,
+                p.leaf_parts,
+                p.decoded_bytes,
+                p.attachment_candidates,
+                p.attachment_bytes
             );
         }
         _ => return Err("unknown worker mode".into()),
