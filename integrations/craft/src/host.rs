@@ -144,8 +144,16 @@ impl CraftHost {
         cancel: &tokio_util::sync::CancellationToken,
     ) -> ChronosResult<HostJob> {
         match operation {
-            Operation::ProfileCsv => self.worker.csv_fair(&self.workspace, file, timeout, cancel).await.map(|job| HostJob(InnerJob::Csv(job))),
-            Operation::ProfileMail => self.worker.mail_fair(&self.workspace, file, timeout, cancel).await.map(|job| HostJob(InnerJob::Mail(job))),
+            Operation::ProfileCsv => self
+                .worker
+                .csv_fair(&self.workspace, file, timeout, cancel)
+                .await
+                .map(|job| HostJob(InnerJob::Csv(job))),
+            Operation::ProfileMail => self
+                .worker
+                .mail_fair(&self.workspace, file, timeout, cancel)
+                .await
+                .map(|job| HostJob(InnerJob::Mail(job))),
         }
     }
 
