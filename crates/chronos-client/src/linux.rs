@@ -138,7 +138,16 @@ struct Wire {
 
 impl Wire {
     fn line(&mut self, deadline: Instant) -> Result<String, Error> {
+        self.line_cancellable(deadline, None)
+    }
+
+    fn line_cancellable(
+        &mut self,
+        deadline: Instant,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<String, Error> {
         loop {
+            check_cancel(cancel)?;
             if Instant::now() >= deadline {
                 return Err(Error::Deadline);
             }
@@ -358,19 +367,25 @@ impl Client {
         }
         let mut wire = self.request(operation.wire(), meta.len())?;
         let deadline = Instant::now() + REQUEST;
-        let response = wire.line(deadline).map_err(|error| {
-            // A zero-byte request may be admitted immediately after READY.
-            if meta.len() == 0 {
-                Error::OutcomeUnknown
-            } else {
-                error
-            }
-        })?;
+        let response = wire
+            .line_cancellable(deadline, if meta.len() == 0 { None } else { cancel })
+            .map_err(|error| {
+                // A zero-byte request may be admitted immediately after READY.
+                if meta.len() == 0 {
+                    Error::OutcomeUnknown
+                } else {
+                    error
+                }
+            })?;
         if let Some(error) = rejection(&response) {
             return Err(error);
         }
         if response != "READY" {
-            return Err(Error::Protocol);
+            return Err(if meta.len() == 0 {
+                Error::OutcomeUnknown
+            } else {
+                Error::Protocol
+            });
         }
         let mut remaining = meta.len();
         let mut buffer = [0; 16384];
@@ -488,7 +503,8 @@ impl Job {
         if self.finished {
             return Err(Error::Finished);
         }
-        Ok(match send(&mut self.wire.stream, b"C", self.deadline) {
+        let control_deadline = self.deadline.min(Instant::now() + IO);
+        Ok(match send(&mut self.wire.stream, b"C", control_deadline) {
             Ok(()) => CancelRequest::Sent,
             Err(_) => CancelRequest::DeliveryUnknown,
         })
@@ -497,7 +513,8 @@ impl Job {
         if self.finished {
             return Err(Error::Finished);
         }
-        send(&mut self.wire.stream, b"S", self.deadline)
+        let control_deadline = self.deadline.min(Instant::now() + IO);
+        send(&mut self.wire.stream, b"S", control_deadline)
     }
     pub fn next_event(&mut self) -> Result<Event, Error> {
         self.next_until(self.deadline)
@@ -671,6 +688,10 @@ mod tests {
         ));
         assert!(parse_event("OK id mail 8 1 8 2 0", "id", Operation::Mail).is_err());
         assert!(parse_event("OK id csv 8 100001 2 44", "id", Operation::Csv).is_err());
+        assert_eq!(
+            parse_event("FAILED id queue-timeout", "id", Operation::Csv).unwrap(),
+            Event::Failed("id".into(), Failure::QueueTimeout)
+        );
     }
 
     #[test]
