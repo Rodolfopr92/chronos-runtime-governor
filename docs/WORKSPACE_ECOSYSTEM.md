@@ -65,3 +65,7 @@ At this checkpoint, code run 77 (ad8c5fe) core-fast, frontend and complete Craft
 ### Craft-wide integration checkpoint
 
 See [CRAFT_ECOSYSTEM_INTEGRATION.md](CRAFT_ECOSYSTEM_INTEGRATION.md) for the source-level map across the office, creative, media and CAD applications, new shared application quotas and typed Linux CraftHost. The host facade is an in-process embedding contract, not yet the cross-process transport. Prior run 77 now fully passed, including Linux native GUI smoke. Keep Chronos application-neutral and use the Craft host interfaces rather than replacing their local job queues.
+
+### Shared authority checkpoint
+
+[CRAFT_SHARED_AUTHORITY.md](CRAFT_SHARED_AUTHORITY.md) describes the standalone Linux local service and strict worker path (delegated cgroup v2 + Bubblewrap). Real independent client processes and kernel descendant drain tests passed on code 8a589a8, run 49406545239 sandbox job. Existing desktop remains a separate consumer of base Chronos; it is not yet an admin client of this standalone service. Same-user trusted local clients only; upstream editors, distribution, other OSes, workload-specific policy and browser/GPU coordination remain open. No remote exposure or license change.
