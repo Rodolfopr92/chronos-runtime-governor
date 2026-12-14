@@ -68,7 +68,9 @@ fn read_small(path: &Path, limit: u64) -> Result<String, Error> {
 }
 
 fn socket(directory: &Path) -> Result<UnixStream, Error> {
-    use rustix::net::{connect, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use rustix::net::{
+        connect, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType,
+    };
     // AF_UNIX nonblocking connect fails promptly on a full accept backlog.
     // Never switch to a blocking connect as a fallback.
     let addr = SocketAddrUnix::new(directory.join("service.sock").as_path())
@@ -715,10 +717,7 @@ mod tests {
         use rustix::fs::{mkfifoat, Mode, CWD};
         use std::os::unix::fs::symlink;
 
-        let path = std::env::temp_dir().join(format!(
-            "chronos-client-fifo-{}",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir().join(format!("chronos-client-fifo-{}", std::process::id()));
         mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
         let result = read_small(&path, 64);
         std::fs::remove_file(&path).unwrap();
