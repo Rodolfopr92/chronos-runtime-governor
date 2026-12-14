@@ -88,11 +88,15 @@ async fn database_benchmark(
     };
     let tracked = state
         .governor
-        .run_guarded(request, async move {
-            tauri::async_runtime::spawn_blocking(move || health.benchmark(iterations))
-                .await
-                .map_err(|error| chronos_core::ChronosError::WorkloadFailed(error.to_string()))?
+        .submit_cooperative(request, move |token| async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                health.benchmark_cancelable(iterations, &token)
+            })
+            .await
+            .map_err(|error| chronos_core::ChronosError::WorkloadFailed(error.to_string()))?
         })
+        .map_err(|error| error.to_string())?
+        .wait()
         .await
         .map_err(|error| error.to_string())?;
     Ok(BenchmarkEnvelope {
@@ -122,8 +126,14 @@ async fn checkpoint_wal(state: State<'_, AppState>) -> Result<(), String> {
 fn bridge_events(app: tauri::AppHandle, governor: Governor) {
     let mut receiver = governor.subscribe();
     tauri::async_runtime::spawn(async move {
-        while let Ok(event) = receiver.recv().await {
-            let _ = app.emit("chronos://governor-event", event);
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    let _ = app.emit("chronos://governor-event", event);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
         }
     });
 }
