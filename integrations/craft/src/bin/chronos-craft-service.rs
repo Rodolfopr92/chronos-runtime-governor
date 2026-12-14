@@ -10,7 +10,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let parent = args.next().ok_or("missing private runtime parent")?;
     let worker = args.next().ok_or("missing installed worker path")?;
     let cgroup_parent = args.next().ok_or("missing delegated cgroup parent")?;
-    let applications: Vec<_> = args.collect();
+    let mut applications: Vec<_> = args.collect();
+    let supervised = applications.first().is_some_and(|arg| arg == "--supervised");
+    if supervised {
+        applications.remove(0);
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -23,11 +27,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &applications,
     )?;
     let stop = CancellationToken::new();
+    // Register before publishing readiness. SIGTERM works even with no stdin.
+    let mut terminate = {
+        let _entered = runtime.enter();
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?
+    };
     let signal = stop.clone();
-    std::thread::spawn(move || {
-        let _ = io::stdin().read(&mut [0u8; 1]);
+    runtime.spawn(async move {
+        terminate.recv().await;
         signal.cancel();
     });
+    if !supervised {
+        let signal = stop.clone();
+        std::thread::spawn(move || {
+            let _ = io::stdin().read(&mut [0u8; 1]);
+            signal.cancel();
+        });
+    }
     println!("READY {}", service.directory().display());
     io::stdout().flush()?;
     service.serve(stop)?;
