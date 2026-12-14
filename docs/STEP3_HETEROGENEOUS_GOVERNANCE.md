@@ -50,3 +50,7 @@ Prior Step 2 corrected code 3e11bb7 run 49414322439: core-fast, frontend, ordina
 ## Acceptance not complete
 
 Exact-head CI, actual Step 2 upstream builds and GUI pilots, per-operation host overrides, finer worker failure classes, real heterogeneous office/media workloads, release/concurrency-matched baseline, extended stress and fairness tests, storage/I/O pressure, whole-service resource measurements, GPU/Windows/macOS/browser backend implementation and independent security review remain open. No automatic policy tuning or deployment. No change to original class scheduling invariants or existing license. Preserve all historical docs and engineering lessons.
+
+### Verification update
+
+Run 49415819532 ordinary Craft integration completed successfully (including optimized examples and benchmark). Run 49416199289 at f1debce [sandbox job](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49416199289/job/152104276786) passed the added typed monitor authorization/counter checks, mixed workload benchmark and existing kernel/crash regressions; frontend passed. Ordinary jobs failed only at SDK import rustfmt layout, fixed from exact diff in cd76b7b. Full CI of that final code remains separate. The newly added queue telemetry is real native service data; native desktop panel itself not live-tested. No unverified upstream or platform claims.
