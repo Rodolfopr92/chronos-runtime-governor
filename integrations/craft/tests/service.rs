@@ -82,6 +82,33 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     assert_eq!(line(&mut csv), format!("OK {csv_id} csv 8 2 2 44\n"));
     assert!(line(&mut eml).starts_with(&format!("OK {mail_id} mail ")));
 
+    // Two independent executable clients, not merely two library handles.
+    let csv_path = parent.path().join("sample.csv");
+    let eml_path = parent.path().join("sample.eml");
+    std::fs::write(&csv_path, b"a,b\n1,2\n").unwrap();
+    std::fs::write(&eml_path, b"Content-Type: text/plain\r\n\r\nhello").unwrap();
+    let a = Command::new(env!("CARGO_BIN_EXE_chronos-craft-client"))
+        .arg(directory)
+        .args(["gridcraft", "csv"])
+        .arg(csv_path)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let b = Command::new(env!("CARGO_BIN_EXE_chronos-craft-client"))
+        .arg(directory)
+        .args(["mailcraft", "mail"])
+        .arg(eml_path)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for child in [a, b] {
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success());
+        let output = String::from_utf8(result.stdout).unwrap();
+        assert!(output.starts_with("JOB "));
+        assert!(output.lines().nth(1).unwrap().starts_with("OK "));
+    }
+
     let mut oversized = UnixStream::connect(directory.join("service.sock")).unwrap();
     oversized
         .set_read_timeout(Some(Duration::from_secs(2)))
