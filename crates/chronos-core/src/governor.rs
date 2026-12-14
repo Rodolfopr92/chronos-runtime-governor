@@ -425,9 +425,6 @@ impl Governor {
             ledger.closing = true;
             ledger.cancellations.values().cloned().collect::<Vec<_>>()
         };
-        for token in tokens {
-            token.cancel();
-        }
         if let Some(admission) = self
             .workspace
             .lock()
@@ -435,6 +432,9 @@ impl Governor {
             .upgrade()
         {
             admission.close();
+        }
+        for token in tokens {
+            token.cancel();
         }
     }
 
