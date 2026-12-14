@@ -5,6 +5,7 @@ use chronos_core::governor::CooperativeJob;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
 use std::fs::File;
 use std::io::{Read, Seek};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -137,6 +138,10 @@ fn run_worker(
     {
         return Err(failed("worker input must start at byte zero"));
     }
+    // Do not hand an accidentally writable source descriptor to the worker.
+    let input = File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+        .map_err(|_| failed("cannot reopen input read-only"))?;
+    drop(file);
     let mut output = tempfile::tempfile().map_err(|_| failed("cannot create anonymous output"))?;
     let stdout = output
         .try_clone()
@@ -150,7 +155,7 @@ fn run_worker(
         .arg(mode)
         .env_clear()
         .current_dir("/")
-        .stdin(Stdio::from(file))
+        .stdin(Stdio::from(input))
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::null())
         .spawn()
@@ -209,6 +214,43 @@ mod tests {
         assert!(
             matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline"))
         );
+    }
+
+    #[test]
+    fn child_observes_kernel_address_space_and_cpu_limits() {
+        for (mode, expected) in [("--as", "134217728"), ("--cpu", "5")] {
+            let output = run_worker(
+                Path::new("/usr/bin/prlimit"),
+                mode,
+                tempfile::tempfile().unwrap(),
+                &CancellationToken::new(),
+                Duration::from_secs(2),
+            )
+            .unwrap();
+            assert_eq!(
+                output.split_whitespace().filter(|v| *v == expected).count(),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn cancellation_reaps_trusted_single_child() {
+        let token = CancellationToken::new();
+        let cancel = token.clone();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            cancel.cancel();
+        });
+        let result = run_worker(
+            Path::new("/usr/bin/sleep"),
+            "5",
+            tempfile::tempfile().unwrap(),
+            &token,
+            Duration::from_secs(2),
+        );
+        trigger.join().unwrap();
+        assert!(matches!(result, Err(ChronosError::Cancelled)));
     }
 
     #[test]
