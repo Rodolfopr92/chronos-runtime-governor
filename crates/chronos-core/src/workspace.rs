@@ -2,8 +2,7 @@
 use crate::governor::CooperativeJob;
 use crate::{ChronosError, ChronosResult, Governor, TrackedOutput, WorkloadClass, WorkloadRequest};
 use std::future::Future;
-use std::sync::Arc;
-use tokio::sync::Semaphore;
+use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +34,7 @@ impl WorkspaceOperation {
 }
 
 /// Budgets are admission estimates, not measured RSS or operating-system limits.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkspaceLimits {
     pub max_outstanding: usize,
     pub memory_budget_mb: u32,
@@ -56,39 +55,110 @@ pub struct WorkspaceCapacity {
     pub available_memory_mb: usize,
 }
 
-/// Clone this shared authority instead of creating one per application.
-#[derive(Clone)]
-pub struct WorkspaceRuntime {
-    governor: Governor,
-    slots: Arc<Semaphore>,
-    memory: Arc<Semaphore>,
-    limits: WorkspaceLimits,
+pub(crate) struct Admission {
+    pub(crate) limits: WorkspaceLimits,
+    capacity: Mutex<WorkspaceCapacity>,
 }
 
-impl WorkspaceRuntime {
-    pub fn new(governor: Governor, limits: WorkspaceLimits) -> ChronosResult<Self> {
-        if limits.max_outstanding == 0
-            || limits.max_outstanding > Semaphore::MAX_PERMITS
-            || limits.memory_budget_mb == 0
-            || limits.memory_budget_mb as usize > Semaphore::MAX_PERMITS
-        {
+impl Admission {
+    pub(crate) fn new(limits: WorkspaceLimits) -> ChronosResult<Self> {
+        if limits.max_outstanding == 0 || limits.memory_budget_mb == 0 {
             return Err(ChronosError::WorkloadFailed(
                 "invalid workspace limits".into(),
             ));
         }
         Ok(Self {
-            governor,
-            slots: Arc::new(Semaphore::new(limits.max_outstanding)),
-            memory: Arc::new(Semaphore::new(limits.memory_budget_mb as usize)),
             limits,
+            capacity: Mutex::new(WorkspaceCapacity {
+                available_slots: limits.max_outstanding,
+                available_memory_mb: limits.memory_budget_mb as usize,
+            }),
+        })
+    }
+
+    fn reserve(self: &Arc<Self>, memory_mb: u32) -> ChronosResult<Reservation> {
+        if memory_mb == 0 || memory_mb > self.limits.memory_budget_mb {
+            return Err(ChronosError::WorkloadFailed(
+                "workspace memory estimate exceeds policy".into(),
+            ));
+        }
+        let mut capacity = self.capacity.lock().unwrap_or_else(|e| e.into_inner());
+        let memory = memory_mb as usize;
+        if capacity.available_slots == 0 {
+            return Err(ChronosError::WorkloadFailed(
+                "workspace outstanding job limit reached".into(),
+            ));
+        }
+        if capacity.available_memory_mb < memory {
+            return Err(ChronosError::WorkloadFailed(
+                "workspace memory budget exhausted".into(),
+            ));
+        }
+        capacity.available_slots -= 1;
+        capacity.available_memory_mb -= memory;
+        Ok(Reservation {
+            admission: self.clone(),
+            memory,
+        })
+    }
+
+    fn capacity(&self) -> WorkspaceCapacity {
+        *self.capacity.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+struct Reservation {
+    admission: Arc<Admission>,
+    memory: usize,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let mut capacity = self
+            .admission
+            .capacity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        capacity.available_slots += 1;
+        capacity.available_memory_mb += self.memory;
+    }
+}
+
+/// All runtimes for one Governor share one admission authority.
+/// Different Governors or processes remain independent.
+#[derive(Clone)]
+pub struct WorkspaceRuntime {
+    governor: Governor,
+    admission: Arc<Admission>,
+}
+
+impl WorkspaceRuntime {
+    pub fn new(governor: Governor, limits: WorkspaceLimits) -> ChronosResult<Self> {
+        let admission = governor.workspace_admission(limits)?;
+        Ok(Self {
+            governor,
+            admission,
         })
     }
 
     pub fn capacity(&self) -> WorkspaceCapacity {
-        WorkspaceCapacity {
-            available_slots: self.slots.available_permits(),
-            available_memory_mb: self.memory.available_permits(),
-        }
+        self.admission.capacity()
+    }
+
+    fn prepare(
+        &self,
+        operation: WorkspaceOperation,
+        memory_mb: u32,
+    ) -> ChronosResult<(WorkloadRequest, Reservation)> {
+        let reservation = self.admission.reserve(memory_mb)?;
+        let request = WorkloadRequest {
+            label: operation.label().into(),
+            class: operation.class(),
+            duration_ms: 0,
+            memory_hint_mb: memory_mb,
+            fail: false,
+        };
+        Ok((request, reservation))
     }
 
     /// Fail fast rather than growing an unbounded queue. Reservations include
@@ -104,31 +174,10 @@ impl WorkspaceRuntime {
         F: FnOnce(CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = ChronosResult<T>> + Send + 'static,
     {
-        if memory_mb == 0 || memory_mb > self.limits.memory_budget_mb {
-            return Err(ChronosError::WorkloadFailed(
-                "workspace memory estimate exceeds policy".into(),
-            ));
-        }
-        let slot = self.slots.clone().try_acquire_owned().map_err(|_| {
-            ChronosError::WorkloadFailed("workspace outstanding job limit reached".into())
-        })?;
-        let memory = self
-            .memory
-            .clone()
-            .try_acquire_many_owned(memory_mb)
-            .map_err(|_| {
-                ChronosError::WorkloadFailed("workspace memory budget exhausted".into())
-            })?;
-        let request = WorkloadRequest {
-            label: operation.label().into(),
-            class: operation.class(),
-            duration_ms: 0,
-            memory_hint_mb: memory_mb,
-            fail: false,
-        };
+        let (request, reservation) = self.prepare(operation, memory_mb)?;
         self.governor
             .submit_cooperative(request, move |token| async move {
-                let (_slot, _memory) = (slot, memory);
+                let _reservation = reservation;
                 task(token).await
             })
     }
@@ -145,13 +194,20 @@ impl WorkspaceRuntime {
         T: Send + 'static,
         F: FnOnce(CancellationToken) -> ChronosResult<T> + Send + 'static,
     {
-        self.submit(operation, memory_mb, move |token| async move {
-            tokio::task::spawn_blocking(move || task(token))
+        let (request, reservation) = self.prepare(operation, memory_mb)?;
+        self.governor
+            .submit_cooperative(request, move |token| async move {
+                // The blocking closure owns the reservation even if the outer
+                // runtime shuts down before the worker exits.
+                tokio::task::spawn_blocking(move || {
+                    let _reservation = reservation;
+                    task(token)
+                })
                 .await
                 .map_err(|_| {
                     ChronosError::WorkloadFailed("blocking workspace task stopped".into())
                 })?
-        })
+            })
     }
 
     pub async fn run<T, F, Fut>(
