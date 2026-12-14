@@ -188,13 +188,22 @@ impl Client {
     }
 
     fn request(&self, operation: &str, size: u64) -> Result<Wire, Error> {
-        let mut stream = socket(&self.directory)?;
-        let header = format!("CHRONOS/2 {} {} {operation} {size}\n", self.app, self.token);
-        send(&mut stream, header.as_bytes(), Instant::now() + REQUEST)?;
-        Ok(Wire {
-            stream,
+        let mut wire = Wire {
+            stream: socket(&self.directory)?,
             partial: Vec::new(),
-        })
+        };
+        let header = format!("CHRONOS/2 {} {} {operation} {size}\n", self.app, self.token);
+        let deadline = Instant::now() + REQUEST;
+        if let Err(error) = send(&mut wire.stream, header.as_bytes(), deadline) {
+            // A globally saturated service can reject before reading even the header.
+            if let Ok(reply) = wire.line(deadline.min(Instant::now() + IO)) {
+                if let Some(rejected) = rejection(&reply) {
+                    return Err(rejected);
+                }
+            }
+            return Err(error);
+        }
+        Ok(wire)
     }
 
     pub fn capabilities(&self) -> Result<Capabilities, Error> {
@@ -450,11 +459,13 @@ impl Job {
             Ok(event @ Event::Pending(_)) => Ok(event),
             Ok(event) => {
                 self.finished = true;
+                let _ = self.wire.stream.shutdown(std::net::Shutdown::Both);
                 Ok(event)
             }
             Err(Error::Deadline) if Instant::now() < self.deadline => Err(Error::Deadline),
             Err(_) => {
                 self.finished = true;
+                let _ = self.wire.stream.shutdown(std::net::Shutdown::Both);
                 Err(Error::OutcomeUnknown)
             }
         }
@@ -597,6 +608,65 @@ mod tests {
         ));
         assert!(parse_event("OK id mail 8 1 8 2 0", "id", Operation::Mail).is_err());
         assert!(parse_event("OK id csv 8 100001 2 44", "id", Operation::Csv).is_err());
+    }
+
+    #[test]
+    fn completion_wins_failed_cancel_write() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_read_timeout(Some(IO)).unwrap();
+        peer.write_all(b"OK id csv 8 2 2 44\n").unwrap();
+        drop(peer);
+        let mut job = Job {
+            wire: Wire {
+                stream,
+                partial: Vec::new(),
+            },
+            id: "id".into(),
+            operation: Operation::Csv,
+            deadline: Instant::now() + Duration::from_secs(1),
+            finished: false,
+        };
+        assert_eq!(job.cancel().unwrap(), CancelRequest::DeliveryUnknown);
+        assert!(matches!(job.next_event(), Ok(Event::Completed(_, _))));
+        assert!(matches!(job.request_status(), Err(Error::Finished)));
+    }
+
+    #[test]
+    fn lost_terminal_response_is_not_a_retryable_rejection() {
+        let (stream, peer) = UnixStream::pair().unwrap();
+        drop(peer);
+        let mut job = Job {
+            wire: Wire {
+                stream,
+                partial: Vec::new(),
+            },
+            id: "id".into(),
+            operation: Operation::Csv,
+            deadline: Instant::now() + Duration::from_secs(1),
+            finished: false,
+        };
+        assert!(matches!(job.next_event(), Err(Error::OutcomeUnknown)));
+        assert!(matches!(job.next_event(), Err(Error::Finished)));
+    }
+
+    #[test]
+    fn cancelled_transfer_writes_no_more_bytes() {
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let cancelled = AtomicBool::new(true);
+        assert!(matches!(
+            send_cancellable(
+                &mut stream,
+                b"document",
+                Instant::now() + Duration::from_secs(1),
+                Some(&cancelled),
+            ),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(
+            peer.read(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
