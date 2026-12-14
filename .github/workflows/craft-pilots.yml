@@ -1,0 +1,55 @@
+name: Craft upstream CLI pilots
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'integrations/craft/pilots/**'
+      - 'scripts/prepare_craft_pilot.py'
+      - 'scripts/test_craft_pilots.py'
+      - '.github/workflows/craft-pilots.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: craft-pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-cli-pilots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap libssl-dev pkg-config
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/gridcraft
+          ref: 0a7149122223aeceef92076189c9a6ab55c7f03b
+          path: upstream/gridcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: UCSLabs/mailcraft
+          ref: 1f3717f707395379d699bc4a6cd979c43e7e05d6
+          path: upstream/mailcraft
+          persist-credentials: false
+      - name: Prepare pinned local source overlays
+        run: |
+          python3 scripts/prepare_craft_pilot.py gridcraft upstream/gridcraft
+          python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
+      - name: Build actual upstream CLI packages
+        run: |
+          cargo build --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
+          cargo build --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
+          cargo build --locked --manifest-path integrations/craft/Cargo.toml --bins
+      - name: Exercise two actual CLI builds through one sandboxed authority
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_craft_pilots.py" \
+            "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
+            "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
