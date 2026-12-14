@@ -407,7 +407,7 @@ fn session(
             snapshot.total_timed_out,
         )?;
         let mut apps: Vec<_> = clients.iter().filter(|(_, app)| !app.monitor).collect();
-        apps.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        apps.sort_unstable_by_key(|(name, _)| *name);
         for (name, app) in apps {
             let capacity = app.host.capacity();
             writeln!(
