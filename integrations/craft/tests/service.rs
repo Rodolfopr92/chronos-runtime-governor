@@ -15,8 +15,12 @@ impl Drop for Daemon {
 
 fn open(directory: &Path, app: &str, token: &str, op: &str, body: &[u8]) -> BufReader<UnixStream> {
     let mut stream = UnixStream::connect(directory.join("service.sock")).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    stream.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     writeln!(stream, "CHRONOS/1 {app} {token} {op} {}", body.len()).unwrap();
     stream.write_all(body).unwrap();
     BufReader::new(stream)
@@ -34,7 +38,8 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     // The ordinary test suite remains usable on Linux without user namespaces.
     // CI explicitly runs this test with --ignored and requires the sandbox.
     let parent = tempfile::tempdir().unwrap();
-    let cgroup_parent = std::env::var_os("CHRONOS_CGROUP_PARENT").expect("delegated cgroup required");
+    let cgroup_parent =
+        std::env::var_os("CHRONOS_CGROUP_PARENT").expect("delegated cgroup required");
     let mut daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_chronos-craft-service"))
             .arg(parent.path())
@@ -78,7 +83,9 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     assert!(line(&mut eml).starts_with(&format!("OK {mail_id} mail ")));
 
     let mut oversized = UnixStream::connect(directory.join("service.sock")).unwrap();
-    oversized.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    oversized
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     writeln!(oversized, "CHRONOS/1 gridcraft {grid} csv 8388609").unwrap();
     assert_eq!(line(&mut BufReader::new(oversized)), "ERR size\n");
 
@@ -94,6 +101,10 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     }
     assert!(!directory.exists());
     assert!(std::fs::read_dir(cgroup_parent).unwrap().all(|entry| {
-        !entry.unwrap().file_name().to_string_lossy().starts_with("chronos-")
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("chronos-")
     }));
 }
