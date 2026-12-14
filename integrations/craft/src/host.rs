@@ -135,6 +135,20 @@ impl CraftHost {
         self.workspace.capacity()
     }
 
+    /// Bounded FIFO admission for a service session. No UI-thread blocking.
+    pub async fn submit_fair(
+        &self,
+        operation: Operation,
+        file: File,
+        timeout: std::time::Duration,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> ChronosResult<HostJob> {
+        match operation {
+            Operation::ProfileCsv => self.worker.csv_fair(&self.workspace, file, timeout, cancel).await.map(|job| HostJob(InnerJob::Csv(job))),
+            Operation::ProfileMail => self.worker.mail_fair(&self.workspace, file, timeout, cancel).await.map(|job| HostJob(InnerJob::Mail(job))),
+        }
+    }
+
     /// Synchronous admission from a native UI callback is supported. The enter
     /// guard is scoped to submission; no await or blocking wait occurs here.
     /// Caller must authorize the already-open regular file at byte zero.
