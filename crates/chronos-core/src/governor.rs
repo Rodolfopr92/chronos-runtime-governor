@@ -117,6 +117,7 @@ pub struct TrackedOutput<T> {
 
 /// An owned job. Dropping this handle detaches the observer, not the work.
 /// Cancellation is cooperative: the task must stop and return Cancelled.
+/// Use Governor::submit_blocking for blocking work; do not detach child work.
 pub struct CooperativeJob<T> {
     id: Uuid,
     token: CancellationToken,
@@ -136,7 +137,7 @@ impl<T> CooperativeJob<T> {
         let output = self
             .join
             .await
-            .map_err(|_| ChronosError::WorkloadFailed("job supervisor stopped".into()))??;
+            .map_err(|_| ChronosError::WorkloadFailed("job execution panicked or stopped".into()))??;
         Ok(TrackedOutput {
             job_id: self.id,
             output,
@@ -336,7 +337,8 @@ impl Governor {
     /// Submit an owned, cancellation-aware job from a Tokio runtime.
     /// The task receives a token and must return only after all its work has stopped.
     /// Unlike run_guarded, cancelling does not drop the task's future or release
-    /// its permit early. A successful return remains success even if cancellation
+    /// its permit early. Use submit_blocking for blocking operations; this API
+    /// cannot supervise detached child tasks. A successful return remains success even if cancellation
     /// was requested concurrently with completion.
     pub fn submit_cooperative<T, F, Fut>(
         &self,
