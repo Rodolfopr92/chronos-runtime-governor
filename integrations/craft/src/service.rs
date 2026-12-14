@@ -375,9 +375,10 @@ fn session(
         Err(_) => return stream.write_all(b"ERR header\n"),
     };
     let words: Vec<_> = line.split_ascii_whitespace().collect();
-    if words.len() != 5 || words[0] != "CHRONOS/1" {
+    if words.len() != 5 || !matches!(words[0], "CHRONOS/1" | "CHRONOS/2") {
         return stream.write_all(b"ERR protocol\n");
     }
+    let version = if words[0] == "CHRONOS/2" { 2 } else { 1 };
     let Some(client) = clients.get(words[1]) else {
         return stream.write_all(b"ERR auth\n");
     };
@@ -387,7 +388,7 @@ fn session(
     if words[3] == "caps" && words[4] == "0" {
         return writeln!(
             stream,
-            "CAPS 1{}{}{}",
+            "CAPS {version}{}{}{}",
             if client.csv { " csv" } else { "" },
             if client.mail { " mail" } else { "" },
             if client.monitor { " monitor" } else { "" },
@@ -398,7 +399,7 @@ fn session(
         let capacity = control.1.capacity();
         writeln!(
             stream,
-            "STATE 1 {} {} {} {} {} {}",
+            "STATE {version} {} {} {} {} {} {}",
             capacity.available_slots,
             capacity.available_memory_mb,
             snapshot.total_completed,
@@ -444,6 +445,11 @@ fn session(
     }
     let lease = SessionLease(&client.active);
     let mut file = tempfile::tempfile()?;
+    // V2 explicitly accepts the header before the client sends any bytes.
+    // V1 clients continue to send the body immediately, without this reply.
+    if version == 2 {
+        stream.write_all(b"READY\n")?;
+    }
     let mut buffer = [0u8; 16384];
     while remaining != 0 {
         let limit = remaining.min(buffer.len());
