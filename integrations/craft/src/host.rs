@@ -1,0 +1,124 @@
+//! Native host facade for explicit, finite Craft operations.
+//! Do not substitute this for craft_host::Jobs or expose it as remote IPC.
+use crate::isolated::IsolatedCraft;
+use crate::{CsvProfile, mime::MailProfile};
+use chronos_core::governor::CooperativeJob;
+use chronos_core::{ChronosResult, WorkspaceCapacity, WorkspaceLimits, WorkspaceRuntime};
+use std::fs::File;
+use std::path::Path;
+use tokio::runtime::Handle;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    ProfileCsv,
+    ProfileMail,
+}
+
+#[derive(Debug)]
+pub enum Profile {
+    Csv(CsvProfile),
+    Mail(MailProfile),
+}
+
+#[derive(Debug)]
+pub struct Completed {
+    pub job_id: String,
+    pub profile: Profile,
+}
+
+enum InnerJob {
+    Csv(CooperativeJob<CsvProfile>),
+    Mail(CooperativeJob<MailProfile>),
+}
+
+/// An owned observation of a governor job, not a remote authorization token.
+/// Dropping the observer does not cancel work. Explicit cancellation is needed.
+pub struct HostJob(InnerJob);
+
+impl HostJob {
+    pub fn id(&self) -> String {
+        match &self.0 {
+            InnerJob::Csv(job) => job.id().to_string(),
+            InnerJob::Mail(job) => job.id().to_string(),
+        }
+    }
+
+    pub fn cancel(&self) {
+        match &self.0 {
+            InnerJob::Csv(job) => job.cancel(),
+            InnerJob::Mail(job) => job.cancel(),
+        }
+    }
+
+    pub async fn wait(self) -> ChronosResult<Completed> {
+        match self.0 {
+            InnerJob::Csv(job) => {
+                let result = job.wait().await?;
+                Ok(Completed {
+                    job_id: result.job_id.to_string(),
+                    profile: Profile::Csv(result.output),
+                })
+            }
+            InnerJob::Mail(job) => {
+                let result = job.wait().await?;
+                Ok(Completed {
+                    job_id: result.job_id.to_string(),
+                    profile: Profile::Mail(result.output),
+                })
+            }
+        }
+    }
+}
+
+/// One trusted host owns the Governor and workspace. Each application receives
+/// a scoped clone, a host-owned runtime handle, and a fixed installed worker.
+/// No editor runtime, credentials, path lookup, or network transport is assumed.
+#[derive(Clone)]
+pub struct CraftHost {
+    runtime: Handle,
+    workspace: WorkspaceRuntime,
+    worker: IsolatedCraft,
+}
+
+impl CraftHost {
+    pub fn new(
+        runtime: Handle,
+        authority: &WorkspaceRuntime,
+        application_id: &str,
+        quota: WorkspaceLimits,
+        installed_worker: &Path,
+    ) -> ChronosResult<Self> {
+        let worker = IsolatedCraft::new(installed_worker)?;
+        let workspace = authority.client(application_id, quota)?;
+        Ok(Self {
+            runtime,
+            workspace,
+            worker,
+        })
+    }
+
+    pub const fn operations(&self) -> &'static [Operation] {
+        &[Operation::ProfileCsv, Operation::ProfileMail]
+    }
+
+    pub fn capacity(&self) -> WorkspaceCapacity {
+        self.workspace.capacity()
+    }
+
+    /// Synchronous admission from a native UI callback is supported. The enter
+    /// guard is scoped to submission; no await or blocking wait occurs here.
+    /// Caller must authorize the already-open regular file at byte zero.
+    pub fn submit(&self, operation: Operation, file: File) -> ChronosResult<HostJob> {
+        let _context = self.runtime.enter();
+        match operation {
+            Operation::ProfileCsv => self
+                .worker
+                .csv(&self.workspace, file)
+                .map(|job| HostJob(InnerJob::Csv(job))),
+            Operation::ProfileMail => self
+                .worker
+                .mail(&self.workspace, file)
+                .map(|job| HostJob(InnerJob::Mail(job))),
+        }
+    }
+}
