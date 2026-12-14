@@ -59,3 +59,7 @@ See [STEP1_NATIVE_AUTHORITY_HARDENING.md](STEP1_NATIVE_AUTHORITY_HARDENING.md). 
 ## Step 2 implementation checkpoint
 
 See [STEP2_CRAFT_CLIENT_INTEGRATION.md](STEP2_CRAFT_CLIENT_INTEGRATION.md). Step 1 has a complete green CI baseline at 889cfc1, but independent audit remains open. New dependency-free client crate, scoped discovery/read-only monitor, native desktop panel and pinned upstream CLI pilot overlays are committed. Actual upstream build and GUI import/attachment integration, authorized global admin cancellation and latest full CI remain separate gates. No production deployment.
+
+## Step 3 first native increment
+
+See [STEP3_HETEROGENEOUS_GOVERNANCE.md](STEP3_HETEROGENEOUS_GOVERNANCE.md): original core bounded FIFO admission, typed policy/backend contracts, strict Linux limits and cgroup counters, real mixed benchmark (24 jobs) and portable backend map. Code d4d55ba passed 41 core +8 SDK tests and mixed delegated service benchmark, newer monitor mapping pending exact CI. Same conservative CSV/MIME policies retained; host overrides, actual heterogeneous media/GPU, portability, GUI adoption and independent security review remain open. No production release.
