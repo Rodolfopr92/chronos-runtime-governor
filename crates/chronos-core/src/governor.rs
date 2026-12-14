@@ -233,6 +233,12 @@ impl Governor {
                 "invalid governor pool capacity".into(),
             ));
         }
+        // Bound configurable retained metadata as well as live execution.
+        if config.retained_jobs > 10_000 {
+            return Err(ChronosError::WorkloadFailed(
+                "governor history limit exceeds 10000".into(),
+            ));
+        }
         let (events, _) = broadcast::channel(256);
         let (outstanding, _) = watch::channel(0);
         Ok(Self {
@@ -337,8 +343,8 @@ impl Governor {
     /// The task receives a token and must return only after all its work has stopped.
     /// Unlike run_guarded, cancelling does not drop the task's future or release
     /// its permit early. Use submit_blocking for blocking operations; this API
-    /// cannot supervise detached child tasks. A successful return remains success even if cancellation
-    /// was requested concurrently with completion.
+    /// cannot supervise detached child tasks. A successful return remains
+    /// success even if cancellation was requested concurrently with completion.
     pub fn submit_cooperative<T, F, Fut>(
         &self,
         request: WorkloadRequest,
@@ -498,6 +504,11 @@ impl Governor {
         request: &WorkloadRequest,
         token: CancellationToken,
     ) -> ChronosResult<JobGuard> {
+        if request.label.len() > 256 {
+            return Err(ChronosError::WorkloadFailed(
+                "workload label exceeds 256 bytes".into(),
+            ));
+        }
         let mut ledger = self.ledger();
         if ledger.closing {
             return Err(ChronosError::WorkloadFailed(
@@ -764,7 +775,17 @@ impl Governor {
         if wait_ms.is_some() {
             job.wait_ms = wait_ms;
         }
-        job.error = error;
+        job.error = error.map(|mut message| {
+            // Keep ledger/event payloads bounded without splitting UTF-8.
+            if message.len() > 4096 {
+                let mut end = 4096;
+                while !message.is_char_boundary(end) {
+                    end -= 1;
+                }
+                message.truncate(end);
+            }
+            message
+        });
         let event = job.clone();
         let token = ledger.cancellations.remove(&job_id);
         match state {
@@ -809,6 +830,34 @@ mod tests {
         let mut config = GovernorConfig::default();
         config.heavy.capacity = 0;
         assert!(Governor::try_new(config).is_err());
+    }
+
+    #[tokio::test]
+    async fn metadata_bounds_apply_to_real_jobs() {
+        let governor = Governor::default();
+        assert!(governor
+            .submit_cooperative(
+                WorkloadRequest::demo("x".repeat(257), WorkloadClass::Heavy, 0),
+                |_| async { Ok(()) },
+            )
+            .is_err());
+        let job = governor
+            .submit_cooperative(
+                WorkloadRequest::demo("error", WorkloadClass::Heavy, 0),
+                |_| async { Err::<(), _>(ChronosError::WorkloadFailed("é".repeat(3000))) },
+            )
+            .unwrap();
+        assert!(job.wait().await.is_err());
+        let snapshot = governor.snapshot().await;
+        let error = snapshot.jobs[0].error.as_ref().unwrap();
+        assert!(error.len() <= 4096);
+        assert!(error.ends_with('é'));
+        assert_eq!(snapshot.total_failed, 1);
+        assert!(Governor::try_new(GovernorConfig {
+            retained_jobs: 10_001,
+            ..GovernorConfig::default()
+        })
+        .is_err());
     }
 
     #[tokio::test]
