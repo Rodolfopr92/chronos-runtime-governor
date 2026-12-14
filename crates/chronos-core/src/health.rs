@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,12 +170,27 @@ impl HealthService {
     }
 
     pub fn benchmark(&self, iterations: u32) -> ChronosResult<BenchmarkResult> {
+        self.benchmark_cancelable(iterations, &CancellationToken::new())
+    }
+
+    /// Check cancellation between SQLite queries, not by dropping the blocking worker.
+    pub fn benchmark_cancelable(
+        &self,
+        iterations: u32,
+        token: &CancellationToken,
+    ) -> ChronosResult<BenchmarkResult> {
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
         let conn = self.connection()?;
         let total_started = Instant::now();
         let mut min_us = u64::MAX;
         let mut max_us = 0;
         let mut sum_us = 0;
         for _ in 0..iterations {
+            if token.is_cancelled() {
+                return Err(ChronosError::Cancelled);
+            }
             let started = Instant::now();
             let _: i64 = conn
                 .query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0))
@@ -183,6 +199,9 @@ impl HealthService {
             min_us = min_us.min(elapsed);
             max_us = max_us.max(elapsed);
             sum_us += elapsed;
+        }
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
         }
         Ok(BenchmarkResult {
             iterations,
@@ -292,6 +311,18 @@ fn storage(error: impl std::fmt::Display) -> ChronosError {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn benchmark_honors_preexisting_cancellation() {
+        let temp = tempdir().expect("tempdir");
+        let service = HealthService::new(temp.path());
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(matches!(
+            service.benchmark_cancelable(50, &token),
+            Err(ChronosError::Cancelled)
+        ));
+    }
 
     #[test]
     fn demo_storage_initializes_and_reports_health() {
