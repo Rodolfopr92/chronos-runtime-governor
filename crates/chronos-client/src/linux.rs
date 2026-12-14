@@ -32,6 +32,17 @@ fn valid_name(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn private_directory(path: &Path) -> Result<(), Error> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir()
+        || meta.mode() & 0o077 != 0
+        || meta.uid() != rustix::process::geteuid().as_raw()
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
 fn read_small(path: &Path, limit: u64) -> Result<String, Error> {
     use rustix::fs::{open, Mode, OFlags};
     let fd = open(
@@ -42,7 +53,10 @@ fn read_small(path: &Path, limit: u64) -> Result<String, Error> {
     .map_err(std::io::Error::from)?;
     let file = File::from(fd);
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.mode() & 0o077 != 0 {
+    if !meta.is_file()
+        || meta.mode() & 0o077 != 0
+        || meta.uid() != rustix::process::geteuid().as_raw()
+    {
         return Err(Error::InvalidInput);
     }
     let mut value = String::new();
@@ -182,6 +196,7 @@ impl Client {
     /// A trusted launcher supplies the runtime parent; never accept it from web content.
     /// Discovery is not automatic reconnection or authorization to other OS identities.
     pub fn discover(parent: &Path, app: &str) -> Result<Self, Error> {
+        private_directory(parent)?;
         let record = read_small(&parent.join("current"), 128)?;
         let name = record.strip_suffix('\n').ok_or(Error::Protocol)?;
         if !name
@@ -197,6 +212,7 @@ impl Client {
         if !valid_name(app) {
             return Err(Error::InvalidInput);
         }
+        private_directory(directory)?;
         let token = read_small(&directory.join(format!("{app}.token")), 64)?;
         if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::InvalidInput);
@@ -207,6 +223,11 @@ impl Client {
             token,
             active: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    /// Session generation, not an authentication credential or durable instance ID.
+    pub fn generation(&self) -> Option<&str> {
+        self.directory.file_name()?.to_str()
     }
 
     fn request(&self, operation: &str, size: u64) -> Result<Wire, Error> {
