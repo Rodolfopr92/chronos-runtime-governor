@@ -428,6 +428,14 @@ impl Governor {
         for token in tokens {
             token.cancel();
         }
+        if let Some(admission) = self
+            .workspace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .upgrade()
+        {
+            admission.close();
+        }
     }
 
     /// Wait for actual execution owners and class permits to be released.
@@ -463,6 +471,9 @@ impl Governor {
             return Ok(admission);
         }
         let admission = Arc::new(Admission::new(limits)?);
+        if self.ledger().closing {
+            admission.close();
+        }
         *current = Arc::downgrade(&admission);
         Ok(admission)
     }
