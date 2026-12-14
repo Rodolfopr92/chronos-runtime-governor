@@ -377,8 +377,8 @@ dependencies = [
 name = "chronos-desktop"
 version = "0.1.0"
 dependencies = [
- "chronos-client",
  "chrono",
+ "chronos-client",
  "chronos-core",
  "serde",
  "serde_json",
