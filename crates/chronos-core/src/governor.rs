@@ -581,7 +581,7 @@ impl Governor {
         }
         job.error = error;
         let event = job.clone();
-        ledger.cancellations.remove(&job_id);
+        let token = ledger.cancellations.remove(&job_id);
         match state {
             JobState::Completed => ledger.counters.completed += 1,
             JobState::Failed => ledger.counters.failed += 1,
@@ -591,6 +591,10 @@ impl Governor {
         }
         self.emit(&mut ledger, event);
         self.prune_history(&mut ledger);
+        drop(ledger);
+        if let Some(token) = token.filter(|_| state != JobState::Completed) {
+            token.cancel();
+        }
     }
 
     // Serialize sequence allocation and publication with the state transition.
