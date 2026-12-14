@@ -46,8 +46,8 @@ def admission(directory):
         stream.sendall(f"CHRONOS/2 chronos-monitor {token} admission 0\n".encode())
         with stream.makefile("rb") as reader:
             words = reader.readline(256).decode().split()
-    assert words[:2] == ["ADMISSION", "2"] and len(words) == 7, words
-    return dict(zip(["waiting", "admitted", "rejected", "timed_out", "abandoned"],
+    assert words[:2] == ["ADMISSION", "2"] and len(words) == 9, words
+    return dict(zip(["waiting", "admitted", "rejected", "timed_out", "abandoned", "peak_waiting", "max_wait_usec"],
                     map(int, words[2:])))
 
 
