@@ -5,6 +5,7 @@ use crate::{
 };
 use std::fs::File;
 use std::io::{Read, Seek, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,8 +34,16 @@ fn valid_name(value: &str) -> bool {
 }
 
 fn read_small(path: &Path, limit: u64) -> Result<String, Error> {
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
+    use rustix::fs::{open, Mode, OFlags};
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(std::io::Error::from)?;
+    let file = File::from(fd);
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.mode() & 0o077 != 0 {
         return Err(Error::InvalidInput);
     }
     let mut value = String::new();
@@ -46,7 +55,21 @@ fn read_small(path: &Path, limit: u64) -> Result<String, Error> {
 }
 
 fn socket(directory: &Path) -> Result<UnixStream, Error> {
-    let stream = UnixStream::connect(directory.join("service.sock"))?;
+    use rustix::net::{connect, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    // AF_UNIX nonblocking connect fails promptly on a full accept backlog.
+    // Never switch to a blocking connect as a fallback.
+    let addr = SocketAddrUnix::new(directory.join("service.sock").as_path())
+        .map_err(std::io::Error::from)?;
+    let fd = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        None,
+    )
+    .map_err(std::io::Error::from)?;
+    connect(&fd, &addr).map_err(std::io::Error::from)?;
+    let stream = UnixStream::from(fd);
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(IO))?;
     stream.set_write_timeout(Some(IO))?;
     Ok(stream)
@@ -196,10 +219,13 @@ impl Client {
         let deadline = Instant::now() + REQUEST;
         if let Err(error) = send(&mut wire.stream, header.as_bytes(), deadline) {
             // A globally saturated service can reject before reading even the header.
-            if let Ok(reply) = wire.line(deadline.min(Instant::now() + IO)) {
-                if let Some(rejected) = rejection(&reply) {
-                    return Err(rejected);
-                }
+            if let Some(rejected) = wire
+                .line(deadline.min(Instant::now() + IO))
+                .ok()
+                .as_deref()
+                .and_then(rejection)
+            {
+                return Err(rejected);
             }
             return Err(error);
         }
@@ -310,7 +336,14 @@ impl Client {
         }
         let mut wire = self.request(operation.wire(), meta.len())?;
         let deadline = Instant::now() + REQUEST;
-        let response = wire.line(deadline)?;
+        let response = wire.line(deadline).map_err(|error| {
+            // A zero-byte request may be admitted immediately after READY.
+            if meta.len() == 0 {
+                Error::OutcomeUnknown
+            } else {
+                error
+            }
+        })?;
         if let Some(error) = rejection(&response) {
             return Err(error);
         }
@@ -647,6 +680,25 @@ mod tests {
         };
         assert!(matches!(job.next_event(), Err(Error::OutcomeUnknown)));
         assert!(matches!(job.next_event(), Err(Error::Finished)));
+    }
+
+    #[test]
+    fn discovery_does_not_follow_symlinks_or_block_on_fifo() {
+        use rustix::fs::{mkfifoat, Mode, CWD};
+        use std::os::unix::fs::symlink;
+
+        let path = std::env::temp_dir().join(format!(
+            "chronos-client-fifo-{}",
+            std::process::id()
+        ));
+        mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+        let result = read_small(&path, 64);
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(result, Err(Error::InvalidInput)));
+        symlink("/dev/null", &path).unwrap();
+        let result = read_small(&path, 64);
+        std::fs::remove_file(&path).unwrap();
+        assert!(result.is_err());
     }
 
     #[test]
