@@ -775,16 +775,14 @@ impl Governor {
         if wait_ms.is_some() {
             job.wait_ms = wait_ms;
         }
-        job.error = error.map(|mut message| {
-            // Keep ledger/event payloads bounded without splitting UTF-8.
-            if message.len() > 4096 {
-                let mut end = 4096;
-                while !message.is_char_boundary(end) {
-                    end -= 1;
-                }
-                message.truncate(end);
+        job.error = error.map(|message| {
+            // Copy only the bounded prefix: String::truncate alone retains
+            // the original allocation, defeating a retained-memory bound.
+            let mut end = message.len().min(4096);
+            while !message.is_char_boundary(end) {
+                end -= 1;
             }
-            message
+            message[..end].to_owned()
         });
         let event = job.clone();
         let token = ledger.cancellations.remove(&job_id);
