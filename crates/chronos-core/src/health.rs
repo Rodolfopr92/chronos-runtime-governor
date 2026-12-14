@@ -4,7 +4,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
 
@@ -55,6 +56,12 @@ pub struct HealthService {
     root: PathBuf,
     db_path: PathBuf,
     vault_path: PathBuf,
+    state: Arc<Mutex<HealthState>>,
+}
+
+#[derive(Debug, Default)]
+struct HealthState {
+    cached: Option<(Instant, HealthSnapshot)>,
 }
 
 impl HealthService {
@@ -64,10 +71,17 @@ impl HealthService {
             db_path: root.join("chronos-showcase.db"),
             vault_path: root.join("vault"),
             root,
+            state: Arc::new(Mutex::new(HealthState::default())),
         }
     }
 
+    fn state(&self) -> ChronosResult<MutexGuard<'_, HealthState>> {
+        self.state.lock().map_err(|_| storage("health state poisoned"))
+    }
+
     pub fn initialize_demo(&self) -> ChronosResult<()> {
+        let mut state = self.state()?;
+        state.cached = None;
         fs::create_dir_all(&self.root).map_err(storage)?;
         fs::create_dir_all(&self.vault_path).map_err(storage)?;
         let conn = self.connection()?;
@@ -122,7 +136,30 @@ impl HealthService {
         Ok(())
     }
 
+    /// Fresh diagnostics, serialized with all storage operations.
     pub fn snapshot(&self) -> ChronosResult<HealthSnapshot> {
+        let mut state = self.state()?;
+        self.refresh(&mut state)
+    }
+
+    /// Coalesce concurrent readers and reuse a recently completed scan.
+    pub fn cached_snapshot(&self, max_age: Duration) -> ChronosResult<HealthSnapshot> {
+        let mut state = self.state()?;
+        if let Some((captured, snapshot)) = &state.cached {
+            if captured.elapsed() < max_age {
+                return Ok(snapshot.clone());
+            }
+        }
+        self.refresh(&mut state)
+    }
+
+    fn refresh(&self, state: &mut HealthState) -> ChronosResult<HealthSnapshot> {
+        let snapshot = self.scan()?;
+        state.cached = Some((Instant::now(), snapshot.clone()));
+        Ok(snapshot)
+    }
+
+    fn scan(&self) -> ChronosResult<HealthSnapshot> {
         Ok(HealthSnapshot {
             captured_at: Utc::now(),
             database: self.database_health()?,
@@ -131,9 +168,12 @@ impl HealthService {
     }
 
     pub fn record_snapshot(&self) -> ChronosResult<HealthSnapshot> {
-        let snapshot = self.snapshot()?;
-        let conn = self.connection()?;
-        conn.execute(
+        let mut state = self.state()?;
+        state.cached = None;
+        let snapshot = self.scan()?;
+        let mut conn = self.connection()?;
+        let transaction = conn.transaction().map_err(storage)?;
+        transaction.execute(
             "INSERT INTO nest_metrics (recorded_at, db_size_bytes, total_rows, table_count) VALUES (?, ?, ?, ?)",
             params![
                 snapshot.captured_at.to_rfc3339(),
@@ -143,7 +183,7 @@ impl HealthService {
             ],
         )
         .map_err(storage)?;
-        conn.execute(
+        transaction.execute(
             "INSERT INTO vault_metrics (recorded_at, total_parquet_bytes, parquet_file_count, oldest_file_date, newest_file_date) VALUES (?, ?, ?, ?, ?)",
             params![
                 snapshot.captured_at.to_rfc3339(),
@@ -154,19 +194,30 @@ impl HealthService {
             ],
         )
         .map_err(storage)?;
+        transaction.commit().map_err(storage)?;
+        // Return the recorded pre-write observation, but invalidate the cache.
         Ok(snapshot)
     }
 
     pub fn optimize(&self) -> ChronosResult<()> {
+        let mut state = self.state()?;
+        state.cached = None;
         self.connection()?
             .execute_batch("VACUUM; ANALYZE;")
             .map_err(storage)
     }
 
     pub fn checkpoint_wal(&self) -> ChronosResult<()> {
-        self.connection()?
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
-            .map_err(storage)
+        let mut state = self.state()?;
+        state.cached = None;
+        let busy: i64 = self
+            .connection()?
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+            .map_err(storage)?;
+        if busy != 0 {
+            return Err(storage("WAL checkpoint incomplete: database busy"));
+        }
+        Ok(())
     }
 
     pub fn benchmark(&self, iterations: u32) -> ChronosResult<BenchmarkResult> {
@@ -179,6 +230,10 @@ impl HealthService {
         iterations: u32,
         token: &CancellationToken,
     ) -> ChronosResult<BenchmarkResult> {
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
+        let _state = self.state()?;
         if token.is_cancelled() {
             return Err(ChronosError::Cancelled);
         }
@@ -236,7 +291,8 @@ impl HealthService {
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(storage)?;
         let mut total_rows = 0;
-        for table in tables.flatten() {
+        for table in tables {
+            let table = table.map_err(storage)?;
             let escaped = table.replace('"', "\"\"");
             total_rows += scalar(&conn, &format!("SELECT COUNT(*) FROM \"{escaped}\""))?;
         }
@@ -258,10 +314,12 @@ impl HealthService {
         let mut count = 0;
         let mut oldest = None;
         let mut newest = None;
-        for entry in WalkDir::new(&self.vault_path)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+        // Do not silently publish partial totals when a traversal fails.
+        for (index, entry) in WalkDir::new(&self.vault_path).into_iter().enumerate() {
+            if index >= 100_000 {
+                return Err(storage("vault scan entry limit exceeded"));
+            }
+            let entry = entry.map_err(|_| storage("vault traversal failed"))?;
             if !entry.file_type().is_file()
                 || entry.path().extension().and_then(|value| value.to_str()) != Some("parquet")
             {
@@ -289,7 +347,9 @@ impl HealthService {
     }
 
     fn connection(&self) -> ChronosResult<Connection> {
-        Connection::open(&self.db_path).map_err(storage)
+        let conn = Connection::open(&self.db_path).map_err(storage)?;
+        conn.busy_timeout(Duration::from_secs(2)).map_err(storage)?;
+        Ok(conn)
     }
 }
 
@@ -322,6 +382,51 @@ mod tests {
             service.benchmark_cancelable(50, &token),
             Err(ChronosError::Cancelled)
         ));
+    }
+
+    #[test]
+    fn cached_reads_are_coalesced_and_maintenance_invalidates() {
+        let temp = tempdir().unwrap();
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().unwrap();
+        let first = service.cached_snapshot(Duration::from_secs(60)).unwrap();
+        fs::write(service.vault_path.join("new.parquet"), b"test").unwrap();
+        let cached = service
+            .clone()
+            .cached_snapshot(Duration::from_secs(60))
+            .unwrap();
+        assert_eq!(first.captured_at, cached.captured_at);
+        assert_eq!(cached.vault.parquet_file_count, 4);
+        service.checkpoint_wal().unwrap();
+        let fresh = service.cached_snapshot(Duration::from_secs(60)).unwrap();
+        assert_eq!(fresh.vault.parquet_file_count, 5);
+    }
+
+    #[test]
+    fn recording_rolls_back_both_metrics_on_failure() {
+        let temp = tempdir().unwrap();
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().unwrap();
+        let conn = service.connection().unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER reject_vault BEFORE INSERT ON vault_metrics
+             BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+        )
+        .unwrap();
+        assert!(service.record_snapshot().is_err());
+        assert_eq!(scalar(&conn, "SELECT COUNT(*) FROM nest_metrics").unwrap(), 0);
+        assert_eq!(scalar(&conn, "SELECT COUNT(*) FROM vault_metrics").unwrap(), 0);
+    }
+
+    #[test]
+    fn recording_invalidates_cached_row_counts() {
+        let temp = tempdir().unwrap();
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().unwrap();
+        let before = service.cached_snapshot(Duration::from_secs(60)).unwrap();
+        service.record_snapshot().unwrap();
+        let after = service.cached_snapshot(Duration::from_secs(60)).unwrap();
+        assert_eq!(after.database.total_rows, before.database.total_rows + 2);
     }
 
     #[test]
