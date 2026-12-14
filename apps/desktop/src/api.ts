@@ -33,25 +33,33 @@ const nativeApi: ChronosApi = {
   checkpoint: () => invoke("checkpoint_wal"),
 };
 
-class BrowserSimulation implements ChronosApi {
+export class BrowserSimulation implements ChronosApi {
   runtime = "browser-simulation" as const;
-  private jobs: GovernorSnapshot["jobs"] = [];
+  private jobs: JobSnapshot[] = [];
+  private requests = new Map<string, WorkloadRequest>();
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private waiters = new Map<string, (job: JobSnapshot) => void>();
   private completed = 4;
   private failed = 0;
   private cancelled = 0;
   private timedOut = 0;
 
+  private policy(className: WorkloadClass) {
+    return className === "heavy" ? { capacity: 1, timeout: 30_000 } : { capacity: 2, timeout: 60_000 };
+  }
+
   async governorSnapshot(): Promise<GovernorSnapshot> {
-    const pool = (className: WorkloadClass, capacity: number, timeout: number) => {
+    const pool = (className: WorkloadClass) => {
+      const { capacity, timeout } = this.policy(className);
       const running = this.jobs.filter((job) => job.class === className && job.state === "running").length;
       const queued = this.jobs.filter((job) => job.class === className && job.state === "queued").length;
-      return { class: className, capacity, available: Math.max(0, capacity - running), running, queued, waitTimeoutMs: timeout };
+      return { class: className, capacity, available: capacity - running, running, queued, waitTimeoutMs: timeout };
     };
     return {
       capturedAt: new Date().toISOString(),
-      heavy: pool("heavy", 1, 30_000),
-      ingest: pool("ingest", 2, 60_000),
-      jobs: [...this.jobs].reverse(),
+      heavy: pool("heavy"),
+      ingest: pool("ingest"),
+      jobs: this.jobs.map((job) => ({ ...job })).reverse(),
       totalCompleted: this.completed,
       totalFailed: this.failed,
       totalCancelled: this.cancelled,
@@ -60,70 +68,80 @@ class BrowserSimulation implements ChronosApi {
   }
 
   async launch(request: WorkloadRequest): Promise<string> {
+    if (this.requests.size >= 256) throw new Error("governor active job limit reached");
+    if (new TextEncoder().encode(request.label).length > 256 || !Number.isSafeInteger(request.durationMs) || request.durationMs < 0 || request.durationMs > 60_000) {
+      throw new Error("demo request exceeds label or duration limit");
+    }
     const id = crypto.randomUUID();
     const job: JobSnapshot = {
-      id,
-      label: request.label,
-      class: request.class,
-      state: "queued",
-      memoryHintMb: request.memoryHintMb,
-      queuedAt: new Date().toISOString(),
-      startedAt: null,
-      finishedAt: null,
-      waitMs: null,
-      runMs: null,
-      error: null,
+      id, label: request.label, class: request.class, state: "queued",
+      memoryHintMb: request.memoryHintMb, queuedAt: new Date().toISOString(),
+      startedAt: null, finishedAt: null, waitMs: null, runMs: null, error: null,
     };
     this.jobs.push(job);
-    window.setTimeout(() => {
-      const current = this.jobs.find((item) => item.id === id);
-      if (!current || current.state !== "queued") return;
-      const capacity = request.class === "heavy" ? 1 : 2;
-      const running = this.jobs.filter((item) => item.class === request.class && item.state === "running").length;
-      if (running >= capacity) {
-        window.setTimeout(() => void this.promote(id, request), 250);
-      } else {
-        void this.promote(id, request);
-      }
-    }, 50);
+    this.requests.set(id, { ...request });
+    this.timers.set(id, setTimeout(() => {
+      if (job.state === "queued") this.finish(job, "timed_out", "queue timeout");
+    }, this.policy(job.class).timeout));
+    this.pump(job.class);
     return id;
   }
 
-  private async promote(id: string, request: WorkloadRequest): Promise<void> {
-    const job = this.jobs.find((item) => item.id === id);
-    if (!job || job.state !== "queued") return;
-    const capacity = request.class === "heavy" ? 1 : 2;
-    const running = this.jobs.filter((item) => item.class === request.class && item.state === "running").length;
-    if (running >= capacity) {
-      window.setTimeout(() => void this.promote(id, request), 250);
-      return;
+  private clearTimer(id: string) {
+    const timer = this.timers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    this.timers.delete(id);
+  }
+
+  private pump(className: WorkloadClass) {
+    const { capacity } = this.policy(className);
+    let running = this.jobs.filter((job) => job.class === className && job.state === "running").length;
+    for (const job of this.jobs) {
+      if (running >= capacity) break;
+      if (job.class !== className || job.state !== "queued") continue;
+      const request = this.requests.get(job.id);
+      if (!request) continue;
+      this.clearTimer(job.id);
+      job.state = "running";
+      job.startedAt = new Date().toISOString();
+      job.waitMs = Date.now() - Date.parse(job.queuedAt);
+      running += 1;
+      this.timers.set(job.id, setTimeout(() => {
+        this.finish(job, request.fail ? "failed" : "completed", request.fail ? "synthetic failure requested" : null);
+      }, request.durationMs));
     }
-    job.state = "running";
-    job.startedAt = new Date().toISOString();
-    job.waitMs = Date.now() - Date.parse(job.queuedAt);
-    window.setTimeout(() => {
-      if (job.state !== "running") return;
-      job.state = request.fail ? "failed" : "completed";
-      job.finishedAt = new Date().toISOString();
-      job.runMs = request.durationMs;
-      if (request.fail) {
-        job.error = "synthetic failure requested";
-        this.failed += 1;
-      } else {
-        this.completed += 1;
+  }
+
+  private finish(job: JobSnapshot, state: "completed" | "failed" | "cancelled" | "timed_out", error: string | null) {
+    if (job.state !== "queued" && job.state !== "running") return;
+    this.clearTimer(job.id);
+    job.state = state;
+    job.finishedAt = new Date().toISOString();
+    job.waitMs ??= Date.now() - Date.parse(job.queuedAt);
+    if (job.startedAt) job.runMs = Date.now() - Date.parse(job.startedAt);
+    job.error = error;
+    this.requests.delete(job.id);
+    if (state === "completed") this.completed += 1;
+    else if (state === "failed") this.failed += 1;
+    else if (state === "cancelled") this.cancelled += 1;
+    else this.timedOut += 1;
+    this.waiters.get(job.id)?.({ ...job });
+    this.waiters.delete(job.id);
+    let excess = this.jobs.length - this.requests.size - 100;
+    this.jobs = this.jobs.filter((entry) => {
+      if (excess > 0 && !this.requests.has(entry.id)) {
+        excess -= 1;
+        return false;
       }
-    }, request.durationMs);
+      return true;
+    });
+    this.pump(job.class);
   }
 
   async cancel(jobId: string): Promise<void> {
     const job = this.jobs.find((item) => item.id === jobId);
-    if (!job) return;
-    if (job.state === "queued" || job.state === "running") {
-      job.state = "cancelled";
-      job.finishedAt = new Date().toISOString();
-      job.error = "cancelled by observer";
-      this.cancelled += 1;
-    }
+    if (!job || !this.requests.has(jobId)) throw new Error("unknown active job");
+    this.finish(job, "cancelled", "cancelled by observer");
   }
 
   async systemSnapshot(): Promise<SystemSnapshot> {
@@ -163,13 +181,14 @@ class BrowserSimulation implements ChronosApi {
   }
 
   async benchmark(iterations = 50): Promise<BenchmarkResult> {
-    await this.launch({ label: "SQLite benchmark", class: "heavy", durationMs: 950, memoryHintMb: 64, fail: false });
-    await new Promise((resolve) => window.setTimeout(resolve, 1000));
-    return { jobId: crypto.randomUUID(), iterations, totalElapsedMs: 12, meanElapsedUs: 237, minElapsedUs: 91, maxElapsedUs: 812 };
+    const jobId = await this.launch({ label: "SQLite benchmark", class: "heavy", durationMs: 950, memoryHintMb: 64, fail: false });
+    const job = await new Promise<JobSnapshot>((resolve) => this.waiters.set(jobId, resolve));
+    if (job.state !== "completed") throw new Error(job.error ?? "benchmark did not complete");
+    return { jobId, iterations, totalElapsedMs: 12, meanElapsedUs: 237, minElapsedUs: 91, maxElapsedUs: 812 };
   }
 
-  async optimize(): Promise<void> { await new Promise((resolve) => window.setTimeout(resolve, 450)); }
-  async checkpoint(): Promise<void> { await new Promise((resolve) => window.setTimeout(resolve, 250)); }
+  async optimize(): Promise<void> { await new Promise((resolve) => setTimeout(resolve, 450)); }
+  async checkpoint(): Promise<void> { await new Promise((resolve) => setTimeout(resolve, 250)); }
 }
 
 export const chronosApi: ChronosApi = isTauri() ? nativeApi : new BrowserSimulation();
