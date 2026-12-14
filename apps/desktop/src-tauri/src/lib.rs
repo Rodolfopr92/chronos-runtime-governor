@@ -65,9 +65,19 @@ async fn shared_service_snapshot(state: State<'_, AppState>) -> Result<serde_jso
             let client = chronos_client::Client::discover(&parent, "chronos-monitor")
                 .map_err(|error| error.to_string())?;
             let snapshot = client.snapshot().map_err(|error| error.to_string())?;
+            let admission = client.admission_metrics().ok();
             Ok(serde_json::json!({
                 "generation": client.generation(),
                 "receivedAt": Utc::now().to_rfc3339(),
+                "admission": admission.map(|metrics| serde_json::json!({
+                    "waiting": metrics.waiting,
+                    "admitted": metrics.admitted,
+                    "rejected": metrics.rejected,
+                    "timedOut": metrics.timed_out,
+                    "abandoned": metrics.abandoned,
+                    "peakWaiting": metrics.peak_waiting,
+                    "maxWaitUsec": metrics.max_wait_usec,
+                })),
                 "availableSlots": snapshot.available_slots,
                 "availableMemoryMib": snapshot.available_memory_mib,
                 "completed": snapshot.completed,
