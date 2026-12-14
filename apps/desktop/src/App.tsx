@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { chronosApi } from "./api";
 import type { BenchmarkResult, GovernorSnapshot, HealthSnapshot, JobSnapshot, SystemSnapshot, WorkloadClass } from "./types";
 
@@ -63,6 +64,21 @@ export default function App() {
       window.clearInterval(slowTimer);
     };
   }, [refreshGovernor, refreshSystem, refreshHealth]);
+
+  useEffect(() => {
+    if (chronosApi.runtime !== "native") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("chronos://shutdown-incomplete", () => {
+      setNotice("Shutdown is waiting for existing work. New work is closed; retry closing after it stops.");
+    }).then((cleanup) => {
+      if (disposed) cleanup();
+      else unlisten = cleanup;
+    }).catch((error: unknown) => {
+      if (!disposed) setNotice(String(error));
+    });
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
 
   const launch = async (className: WorkloadClass, label: string, durationMs: number, memoryHintMb: number, fail = false) => {
     try {
