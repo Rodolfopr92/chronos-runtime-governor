@@ -18,6 +18,8 @@ struct AppState {
     sampler: SystemSampler,
     health_gate: Arc<Semaphore>,
     exit_phase: Arc<AtomicU8>,
+    #[cfg(target_os = "linux")]
+    monitor_gate: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -35,6 +37,52 @@ struct BenchmarkEnvelope {
     job_id: Uuid,
     #[serde(flatten)]
     result: BenchmarkResult,
+}
+
+// This monitor is deliberately distinct from the local demo governor.
+// It reads only the fixed runtime discovery path, never a renderer-supplied
+// socket, credential, or arbitrary filesystem path.
+#[tauri::command]
+async fn shared_service_snapshot(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let permit = state
+            .monitor_gate
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| "Shared monitor request already in flight".to_owned())?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let parent = std::env::var_os("XDG_RUNTIME_DIR")
+                .map(std::path::PathBuf::from)
+                .ok_or("No native runtime directory")?
+                .join("chronos-craft");
+            let client = chronos_client::Client::discover(&parent, "chronos-monitor")
+                .map_err(|error| error.to_string())?;
+            let snapshot = client.snapshot().map_err(|error| error.to_string())?;
+            Ok(serde_json::json!({
+                "availableSlots": snapshot.available_slots,
+                "availableMemoryMib": snapshot.available_memory_mib,
+                "completed": snapshot.completed,
+                "failed": snapshot.failed,
+                "cancelled": snapshot.cancelled,
+                "timedOut": snapshot.timed_out,
+                "applications": snapshot.applications.iter().map(|app| serde_json::json!({
+                    "name": app.name,
+                    "availableSlots": app.available_slots,
+                    "availableMemoryMib": app.available_memory_mib,
+                    "sessionActive": app.session_active,
+                })).collect::<Vec<_>>(),
+            }))
+        })
+        .await
+        .map_err(|_| "Shared monitor worker stopped".to_owned())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = state;
+        Err("Shared service monitoring is Linux-only".into())
+    }
 }
 
 #[tauri::command]
@@ -240,12 +288,15 @@ pub fn run() {
                 sampler,
                 health_gate: Arc::new(Semaphore::new(1)),
                 exit_phase: Arc::new(AtomicU8::new(0)),
+                #[cfg(target_os = "linux")]
+                monitor_gate: Arc::new(Semaphore::new(1)),
             });
             tracing::info!(started_at = %Utc::now(), "CHRONOS standalone showcase initialized");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             governor_snapshot,
+            shared_service_snapshot,
             launch_demo_workload,
             cancel_job,
             system_snapshot,
