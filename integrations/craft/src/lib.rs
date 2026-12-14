@@ -12,6 +12,8 @@ pub mod host;
 #[cfg(target_os = "linux")]
 pub mod isolated;
 pub mod mime;
+#[cfg(target_os = "linux")]
+pub mod service;
 
 const MIB: usize = 1024 * 1024;
 const MAX_BYTES: usize = 8 * MIB;
