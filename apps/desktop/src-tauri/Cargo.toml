@@ -15,6 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+chronos-client = { path = "../../../crates/chronos-client" }
 chronos-core = { path = "../../../crates/chronos-core" }
 chrono.workspace = true
 serde.workspace = true
