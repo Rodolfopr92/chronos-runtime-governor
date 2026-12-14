@@ -4,9 +4,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -152,15 +152,39 @@ struct Counters {
     timed_out: u64,
 }
 
+#[derive(Default)]
+struct Ledger {
+    jobs: HashMap<Uuid, JobSnapshot>,
+    order: VecDeque<Uuid>,
+    cancellations: HashMap<Uuid, CancellationToken>,
+    counters: Counters,
+}
+
+/// Ensures a dropped observer future or unwinding task cannot strand an active job.
+/// Normal completion is idempotent: finish ignores already-terminal jobs.
+struct JobGuard {
+    governor: Governor,
+    id: Uuid,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        let (state, message) = if std::thread::panicking() {
+            (JobState::Failed, "job unwound")
+        } else {
+            (JobState::Cancelled, "job supervisor dropped")
+        };
+        self.governor
+            .finish(self.id, state, None, Some(message.into()), None);
+    }
+}
+
 #[derive(Clone)]
 pub struct Governor {
     config: Arc<GovernorConfig>,
     heavy: Arc<Semaphore>,
     ingest: Arc<Semaphore>,
-    jobs: Arc<RwLock<HashMap<Uuid, JobSnapshot>>>,
-    order: Arc<RwLock<VecDeque<Uuid>>>,
-    cancellations: Arc<RwLock<HashMap<Uuid, CancellationToken>>>,
-    counters: Arc<RwLock<Counters>>,
+    ledger: Arc<Mutex<Ledger>>,
     events: broadcast::Sender<GovernorEvent>,
 }
 
@@ -176,10 +200,7 @@ impl Governor {
             heavy: Arc::new(Semaphore::new(config.heavy.capacity)),
             ingest: Arc::new(Semaphore::new(config.ingest.capacity)),
             config: Arc::new(config),
-            jobs: Arc::new(RwLock::new(HashMap::new())),
-            order: Arc::new(RwLock::new(VecDeque::new())),
-            cancellations: Arc::new(RwLock::new(HashMap::new())),
-            counters: Arc::new(RwLock::new(Counters::default())),
+            ledger: Arc::new(Mutex::new(Ledger::default())),
             events,
         }
     }
@@ -189,9 +210,11 @@ impl Governor {
     }
 
     pub async fn spawn_simulated(&self, request: WorkloadRequest) -> Uuid {
-        let job_id = self.register(&request).await;
+        let guard = self.register(&request);
+        let job_id = guard.id;
         let governor = self.clone();
         tokio::spawn(async move {
+            let _guard = guard;
             let duration = Duration::from_millis(request.duration_ms);
             let should_fail = request.fail;
             let task = async move {
@@ -218,7 +241,8 @@ impl Governor {
         T: Send,
         F: Future<Output = ChronosResult<T>> + Send,
     {
-        let job_id = self.register(&request).await;
+        let guard = self.register(&request);
+        let job_id = guard.id;
         let output = self.run_registered(job_id, request, task).await?;
         Ok(TrackedOutput { job_id, output })
     }
@@ -242,10 +266,10 @@ impl Governor {
             .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
         let id = Uuid::new_v4();
         let token = CancellationToken::new();
-        let supervisor_token = token.clone();
+        let guard = self.register_with(id, &request, token.clone());
         let governor = self.clone();
         let join = runtime.spawn(async move {
-            governor.register_with(id, &request, supervisor_token).await;
+            let _guard = guard;
             governor
                 .run_registered_with(id, request, move |token| async move {
                     if token.is_cancelled() {
@@ -265,11 +289,14 @@ impl Governor {
         Ok(CooperativeJob { id, token, join })
     }
 
+    fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.ledger.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub async fn cancel(&self, job_id: Uuid) -> ChronosResult<()> {
         let token = self
+            .ledger()
             .cancellations
-            .read()
-            .await
             .get(&job_id)
             .cloned()
             .ok_or_else(|| ChronosError::UnknownJob(job_id.to_string()))?;
@@ -278,17 +305,14 @@ impl Governor {
     }
 
     pub async fn snapshot(&self) -> GovernorSnapshot {
-        let order = self.order.read().await;
-        let jobs_map = self.jobs.read().await;
-        let jobs: Vec<JobSnapshot> = order
+        let ledger = self.ledger();
+        let jobs: Vec<JobSnapshot> = ledger
+            .order
             .iter()
-            .filter_map(|id| jobs_map.get(id).cloned())
+            .filter_map(|id| ledger.jobs.get(id).cloned())
             .rev()
             .collect();
-        drop(jobs_map);
-        drop(order);
-
-        let counters = self.counters.read().await;
+        let counters = &ledger.counters;
         GovernorSnapshot {
             captured_at: Utc::now(),
             heavy: self.pool_snapshot(WorkloadClass::Heavy, &jobs),
@@ -301,19 +325,16 @@ impl Governor {
         }
     }
 
-    async fn register(&self, request: &WorkloadRequest) -> Uuid {
-        let job_id = Uuid::new_v4();
-        self.register_with(job_id, request, CancellationToken::new())
-            .await;
-        job_id
+    fn register(&self, request: &WorkloadRequest) -> JobGuard {
+        self.register_with(Uuid::new_v4(), request, CancellationToken::new())
     }
 
-    async fn register_with(
+    fn register_with(
         &self,
         job_id: Uuid,
         request: &WorkloadRequest,
         token: CancellationToken,
-    ) {
+    ) -> JobGuard {
         let job = JobSnapshot {
             id: job_id,
             label: request.label.clone(),
@@ -327,28 +348,27 @@ impl Governor {
             run_ms: None,
             error: None,
         };
-        {
-            // Same lock order as snapshot and history pruning. Never evict live jobs.
-            let mut order = self.order.write().await;
-            let mut jobs = self.jobs.write().await;
-            let mut cancellations = self.cancellations.write().await;
-            jobs.insert(job_id, job.clone());
-            cancellations.insert(job_id, token);
-            order.push_back(job_id);
+        let mut ledger = self.ledger();
+        ledger.jobs.insert(job_id, job.clone());
+        ledger.cancellations.insert(job_id, token);
+        ledger.order.push_back(job_id);
+        self.emit(&mut ledger, job);
+        JobGuard {
+            governor: self.clone(),
+            id: job_id,
         }
-        self.emit(job).await;
     }
 
-    async fn prune_history(&self) {
-        let mut order = self.order.write().await;
-        let mut jobs = self.jobs.write().await;
+    fn prune_history(&self, ledger: &mut Ledger) {
         let terminal =
             |job: &JobSnapshot| !matches!(job.state, JobState::Queued | JobState::Running);
-        let mut excess = jobs
+        let mut excess = ledger
+            .jobs
             .values()
             .filter(|job| terminal(job))
             .count()
             .saturating_sub(self.config.retained_jobs);
+        let Ledger { jobs, order, .. } = ledger;
         order.retain(|id| {
             if excess > 0 && jobs.get(id).is_some_and(terminal) {
                 jobs.remove(id);
@@ -392,9 +412,8 @@ impl Governor {
         Fut: Future<Output = ChronosResult<T>> + Send,
     {
         let token = self
+            .ledger()
             .cancellations
-            .read()
-            .await
             .get(&job_id)
             .cloned()
             .ok_or_else(|| ChronosError::UnknownJob(job_id.to_string()))?;
@@ -405,8 +424,7 @@ impl Governor {
         let permit: OwnedSemaphorePermit = tokio::select! {
             biased;
             _ = token.cancelled() => {
-                self.finish(job_id, JobState::Cancelled, None, Some("cancelled while queued".into()), Some(queued.elapsed().as_millis() as u64)).await;
-                self.cancellations.write().await.remove(&job_id);
+                self.finish(job_id, JobState::Cancelled, None, Some("cancelled while queued".into()), Some(queued.elapsed().as_millis() as u64));
                 return Err(ChronosError::Cancelled);
             }
             result = tokio::time::timeout(policy.timeout(), acquire) => {
@@ -414,8 +432,7 @@ impl Governor {
                     Ok(Ok(permit)) => permit,
                     Ok(Err(_)) => {
                         let error = ChronosError::SemaphoreClosed(request.class.label().into());
-                        self.finish(job_id, JobState::Failed, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64)).await;
-                        self.cancellations.write().await.remove(&job_id);
+                        self.finish(job_id, JobState::Failed, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64));
                         return Err(error);
                     }
                     Err(_) => {
@@ -423,8 +440,7 @@ impl Governor {
                             class: request.class.label().into(),
                             timeout_ms: policy.wait_timeout_ms,
                         };
-                        self.finish(job_id, JobState::TimedOut, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64)).await;
-                        self.cancellations.write().await.remove(&job_id);
+                        self.finish(job_id, JobState::TimedOut, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64));
                         return Err(error);
                     }
                 }
@@ -432,7 +448,7 @@ impl Governor {
         };
 
         let wait_ms = queued.elapsed().as_millis() as u64;
-        self.mark_running(job_id, wait_ms).await;
+        self.mark_running(job_id, wait_ms);
         let running = Instant::now();
 
         let result = task(token).await;
@@ -447,8 +463,7 @@ impl Governor {
                     Some(run_ms),
                     None,
                     Some(wait_ms),
-                )
-                .await
+                );
             }
             Err(ChronosError::Cancelled) => {
                 self.finish(
@@ -457,8 +472,7 @@ impl Governor {
                     Some(run_ms),
                     Some("cancelled by observer".into()),
                     Some(wait_ms),
-                )
-                .await
+                );
             }
             Err(error) => {
                 self.finish(
@@ -467,11 +481,9 @@ impl Governor {
                     Some(run_ms),
                     Some(error.to_string()),
                     Some(wait_ms),
-                )
-                .await
+                );
             }
         }
-        self.cancellations.write().await.remove(&job_id);
         result
     }
 
@@ -511,19 +523,19 @@ impl Governor {
         }
     }
 
-    async fn mark_running(&self, job_id: Uuid, wait_ms: u64) {
-        let job = {
-            let mut jobs = self.jobs.write().await;
-            let job = jobs.get_mut(&job_id).expect("registered job");
-            job.state = JobState::Running;
-            job.started_at = Some(Utc::now());
-            job.wait_ms = Some(wait_ms);
-            job.clone()
+    fn mark_running(&self, job_id: Uuid, wait_ms: u64) {
+        let mut ledger = self.ledger();
+        let Some(job) = ledger.jobs.get_mut(&job_id) else {
+            return;
         };
-        self.emit(job).await;
+        job.state = JobState::Running;
+        job.started_at = Some(Utc::now());
+        job.wait_ms = Some(wait_ms);
+        let event = job.clone();
+        self.emit(&mut ledger, event);
     }
 
-    async fn finish(
+    fn finish(
         &self,
         job_id: Uuid,
         state: JobState,
@@ -531,44 +543,41 @@ impl Governor {
         error: Option<String>,
         wait_ms: Option<u64>,
     ) {
-        let job = {
-            let mut jobs = self.jobs.write().await;
-            let Some(job) = jobs.get_mut(&job_id) else {
-                return;
-            };
-            job.state = state;
-            job.finished_at = Some(Utc::now());
-            if run_ms.is_some() {
-                job.run_ms = run_ms;
-            }
-            if wait_ms.is_some() {
-                job.wait_ms = wait_ms;
-            }
-            job.error = error;
-            job.clone()
+        let mut ledger = self.ledger();
+        let Some(job) = ledger.jobs.get_mut(&job_id) else {
+            return;
         };
-        {
-            let mut counters = self.counters.write().await;
-            match state {
-                JobState::Completed => counters.completed += 1,
-                JobState::Failed => counters.failed += 1,
-                JobState::Cancelled => counters.cancelled += 1,
-                JobState::TimedOut => counters.timed_out += 1,
-                _ => {}
-            }
+        if !matches!(job.state, JobState::Queued | JobState::Running) {
+            return;
         }
-        self.emit(job).await;
-        self.prune_history().await;
+        job.state = state;
+        job.finished_at = Some(Utc::now());
+        if run_ms.is_some() {
+            job.run_ms = run_ms;
+        }
+        if wait_ms.is_some() {
+            job.wait_ms = wait_ms;
+        }
+        job.error = error;
+        let event = job.clone();
+        ledger.cancellations.remove(&job_id);
+        match state {
+            JobState::Completed => ledger.counters.completed += 1,
+            JobState::Failed => ledger.counters.failed += 1,
+            JobState::Cancelled => ledger.counters.cancelled += 1,
+            JobState::TimedOut => ledger.counters.timed_out += 1,
+            _ => {}
+        }
+        self.emit(&mut ledger, event);
+        self.prune_history(&mut ledger);
     }
 
-    async fn emit(&self, job: JobSnapshot) {
-        let sequence = {
-            let mut counters = self.counters.write().await;
-            counters.sequence += 1;
-            counters.sequence
-        };
+    // Serialize sequence allocation and publication with the state transition.
+    // No await or user code is executed while the ledger mutex is held.
+    fn emit(&self, ledger: &mut Ledger, job: JobSnapshot) {
+        ledger.counters.sequence += 1;
         let _ = self.events.send(GovernorEvent {
-            sequence,
+            sequence: ledger.counters.sequence,
             emitted_at: Utc::now(),
             job,
         });
