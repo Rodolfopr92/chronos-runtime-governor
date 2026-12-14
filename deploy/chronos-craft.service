@@ -17,7 +17,7 @@ KillMode=mixed
 TimeoutStopSec=30s
 Restart=on-failure
 RestartSec=2s
-ExecStart=/bin/bash %h/.local/libexec/chronos/launch-supervised.sh %h/.local/libexec/chronos/chronos-craft-service %h/.local/libexec/chronos/chronos-craft-worker gridcraft:csv mailcraft:mail
+ExecStart=/bin/bash %h/.local/libexec/chronos/launch-supervised.sh %h/.local/libexec/chronos/chronos-craft-service %h/.local/libexec/chronos/chronos-craft-worker gridcraft:csv mailcraft:mail chronos-monitor:monitor
 
 [Install]
 WantedBy=default.target
