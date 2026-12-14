@@ -109,6 +109,13 @@ impl SystemSampler {
     pub async fn latest(&self) -> ChronosResult<SystemSnapshot> {
         let mut receiver = self.latest.clone();
         loop {
+            // An explicitly stopped sampler may expose its last observation.
+            // Unexpected worker loss must not masquerade as healthy telemetry.
+            if !self.lifetime.0.is_cancelled() && receiver.has_changed().is_err() {
+                return Err(ChronosError::Sampler(
+                    "sampler worker stopped unexpectedly".into(),
+                ));
+            }
             if let Some(snapshot) = receiver.borrow_and_update().clone() {
                 return Ok(snapshot);
             }
@@ -179,6 +186,35 @@ mod tests {
         assert!(!token.is_cancelled());
         drop(clone);
         assert!(token.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn unexpected_worker_loss_is_not_reported_as_live_telemetry() {
+        let snapshot = SystemSnapshot {
+            sampled_at: Utc::now(),
+            total_ram_bytes: 100,
+            used_ram_bytes: 50,
+            process_ram_bytes: 10,
+            cpu_load_pct: 20.0,
+            process_cpu_pct: 5.0,
+        };
+        let (sender, latest) = watch::channel(Some(snapshot.clone()));
+        let sampler = SystemSampler {
+            lifetime: Arc::new(SamplerLifetime(CancellationToken::new())),
+            latest,
+            history: Arc::new(RwLock::new(VecDeque::new())),
+        };
+        assert_eq!(
+            sampler.latest().await.unwrap().sampled_at,
+            snapshot.sampled_at
+        );
+        drop(sender);
+        assert!(sampler.latest().await.is_err());
+        sampler.stop();
+        assert_eq!(
+            sampler.latest().await.unwrap().sampled_at,
+            snapshot.sampled_at
+        );
     }
 
     #[tokio::test]
