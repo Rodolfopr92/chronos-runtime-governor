@@ -27,12 +27,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if u64::from_str_radix(caps.trim(), 16)? != 0
             || std::path::Path::new("/etc/passwd").exists()
             || std::path::Path::new("/sys/fs/cgroup/cgroup.procs").exists()
-            || std::fs::OpenOptions::new().write(true).open("/worker").is_ok()
+            || std::fs::OpenOptions::new()
+                .write(true)
+                .open("/worker")
+                .is_ok()
         {
             return Err("unexpected sandbox capability".into());
         }
-        let namespaces = ["mnt", "pid", "net"]
-            .map(|name| std::fs::read_link(format!("/proc/self/ns/{name}")));
+        let namespaces =
+            ["mnt", "pid", "net"].map(|name| std::fs::read_link(format!("/proc/self/ns/{name}")));
         let [mnt, pid, net] = namespaces;
         println!(
             "probe {} {} {}",
