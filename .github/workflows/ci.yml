@@ -82,8 +82,16 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - uses: dtolnay/rust-toolchain@stable
-      - name: Required sandbox capability and separate-process service
-        run: cargo test --locked --manifest-path integrations/craft/Cargo.toml --test service -- --ignored
+      - name: Compile sandbox integration test
+        run: |
+          cargo test --locked --manifest-path integrations/craft/Cargo.toml --test service --no-run --message-format=json > /tmp/chronos-test.jsonl
+          python3 -c 'import json; print(next(x["executable"] for x in map(json.loads, open("/tmp/chronos-test.jsonl")) if x.get("target",{}).get("name") == "service" and x.get("executable")))' > /tmp/chronos-test-path
+      - name: Required sandbox and cgroup capability in delegated service
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            "$(cat /tmp/chronos-test-path)" --ignored --nocapture
 
   core-fast:
     runs-on: ubuntu-latest
