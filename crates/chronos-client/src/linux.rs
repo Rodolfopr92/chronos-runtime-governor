@@ -1,5 +1,6 @@
 use crate::{
-    Application, Capabilities, Error, Event, Operation, Profile, Rejection, Snapshot, MAX_INPUT,
+    Application, CancelRequest, Capabilities, Error, Event, Operation, Profile, Rejection,
+    Snapshot, MAX_INPUT,
     MAX_LINE,
 };
 use std::fs::File;
@@ -60,8 +61,25 @@ fn retry(error: &std::io::Error) -> bool {
     )
 }
 
-fn send(stream: &mut UnixStream, mut data: &[u8], deadline: Instant) -> Result<(), Error> {
+fn send(stream: &mut UnixStream, data: &[u8], deadline: Instant) -> Result<(), Error> {
+    send_cancellable(stream, data, deadline, None)
+}
+
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), Error> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return Err(Error::Cancelled);
+    }
+    Ok(())
+}
+
+fn send_cancellable(
+    stream: &mut UnixStream,
+    mut data: &[u8],
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), Error> {
     while !data.is_empty() {
+        check_cancel(cancel)?;
         if Instant::now() >= deadline {
             return Err(Error::Deadline);
         }
@@ -171,7 +189,7 @@ impl Client {
 
     fn request(&self, operation: &str, size: u64) -> Result<Wire, Error> {
         let mut stream = socket(&self.directory)?;
-        let header = format!("CHRONOS/1 {} {} {operation} {size}\n", self.app, self.token);
+        let header = format!("CHRONOS/2 {} {} {operation} {size}\n", self.app, self.token);
         send(&mut stream, header.as_bytes(), Instant::now() + REQUEST)?;
         Ok(Wire {
             stream,
@@ -186,7 +204,7 @@ impl Client {
             return Err(error);
         }
         let mut words = line.split_ascii_whitespace();
-        if words.next() != Some("CAPS") || words.next() != Some("1") {
+        if words.next() != Some("CAPS") || words.next() != Some("2") {
             return Err(Error::Protocol);
         }
         let mut caps = Capabilities {
@@ -199,7 +217,8 @@ impl Client {
                 "csv" if !caps.csv => caps.csv = true,
                 "mail" if !caps.mail => caps.mail = true,
                 "monitor" if !caps.monitor => caps.monitor = true,
-                _ => return Err(Error::Protocol),
+                "csv" | "mail" | "monitor" => return Err(Error::Protocol),
+                _ => {} // Future additive capabilities do not change v2 semantics.
             }
         }
         Ok(caps)
@@ -213,7 +232,7 @@ impl Client {
             return Err(error);
         }
         let mut words = line.split_ascii_whitespace();
-        if words.next() != Some("STATE") || words.next() != Some("1") {
+        if words.next() != Some("STATE") || words.next() != Some("2") {
             return Err(Error::Protocol);
         }
         let mut snapshot = Snapshot {
@@ -265,38 +284,58 @@ impl Client {
 
     /// Blocking upload and admission. Run on a worker, not on a UI frame.
     /// One connection owns the job; dropping it requests cancellation server-side.
-    pub fn submit(&self, operation: Operation, mut file: File) -> Result<Job, Error> {
+    pub fn submit(&self, operation: Operation, file: File) -> Result<Job, Error> {
+        self.submit_inner(operation, file, None)
+    }
+
+    fn submit_inner(
+        &self,
+        operation: Operation,
+        mut file: File,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Job, Error> {
+        check_cancel(cancel)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.len() > MAX_INPUT || file.stream_position()? != 0 {
             return Err(Error::InvalidInput);
         }
         let mut wire = self.request(operation.wire(), meta.len())?;
         let deadline = Instant::now() + REQUEST;
+        let response = wire.line(deadline)?;
+        if let Some(error) = rejection(&response) {
+            return Err(error);
+        }
+        if response != "READY" {
+            return Err(Error::Protocol);
+        }
         let mut remaining = meta.len();
         let mut buffer = [0; 16384];
         while remaining > 0 {
+            check_cancel(cancel)?;
             let limit = remaining.min(buffer.len() as u64) as usize;
             let n = file.read(&mut buffer[..limit])?;
             if n == 0 {
                 return Err(Error::InvalidInput);
             }
-            send(&mut wire.stream, &buffer[..n], deadline)?;
+            send_cancellable(&mut wire.stream, &buffer[..n], deadline, cancel)?;
             remaining -= n as u64;
         }
-        let line = wire.line(deadline)?;
+        // The full body is sent. A lost acceptance reply is now ambiguous.
+        let line = wire.line(deadline).map_err(|_| Error::OutcomeUnknown)?;
         if let Some(error) = rejection(&line) {
             return Err(error);
         }
         let id = line
             .strip_prefix("JOB ")
             .filter(|v| identity(v))
-            .ok_or(Error::Protocol)?
+            .ok_or(Error::OutcomeUnknown)?
             .to_owned();
         Ok(Job {
             wire,
             id,
             operation,
             deadline: Instant::now() + RESULT,
+            finished: false,
         })
     }
 
@@ -321,12 +360,14 @@ impl Client {
                 if flag.load(Ordering::Acquire) {
                     return Err(Error::Cancelled);
                 }
-                let mut job = client.submit(operation, file)?;
+                let mut job = client.submit_inner(operation, file, Some(&flag))?;
                 let _ = sender.try_send(Ok(Event::Accepted(job.id.clone())));
                 let mut requested = false;
                 loop {
                     if flag.load(Ordering::Acquire) && !requested {
-                        job.cancel()?;
+                        // A failed write can race a buffered successful terminal reply.
+                        // Keep reading; only an observed terminal response resolves the job.
+                        let _delivery = job.cancel()?;
                         requested = true;
                     }
                     match job.next_until((Instant::now() + IO).min(job.deadline)) {
@@ -373,23 +414,50 @@ pub struct Job {
     id: String,
     operation: Operation,
     deadline: Instant,
+    finished: bool,
 }
 impl Job {
     pub fn id(&self) -> &str {
         &self.id
     }
-    pub fn cancel(&mut self) -> Result<(), Error> {
-        send(&mut self.wire.stream, b"C", self.deadline)
+    pub fn cancel(&mut self) -> Result<CancelRequest, Error> {
+        if self.finished {
+            return Err(Error::Finished);
+        }
+        Ok(match send(&mut self.wire.stream, b"C", self.deadline) {
+            Ok(()) => CancelRequest::Sent,
+            Err(_) => CancelRequest::DeliveryUnknown,
+        })
     }
     pub fn request_status(&mut self) -> Result<(), Error> {
+        if self.finished {
+            return Err(Error::Finished);
+        }
         send(&mut self.wire.stream, b"S", self.deadline)
     }
     pub fn next_event(&mut self) -> Result<Event, Error> {
         self.next_until(self.deadline)
     }
     fn next_until(&mut self, deadline: Instant) -> Result<Event, Error> {
-        let line = self.wire.line(deadline)?;
-        parse_event(&line, &self.id, self.operation)
+        if self.finished {
+            return Err(Error::Finished);
+        }
+        let result = self
+            .wire
+            .line(deadline)
+            .and_then(|line| parse_event(&line, &self.id, self.operation));
+        match result {
+            Ok(event @ Event::Pending(_)) => Ok(event),
+            Ok(event) => {
+                self.finished = true;
+                Ok(event)
+            }
+            Err(Error::Deadline) if Instant::now() < self.deadline => Err(Error::Deadline),
+            Err(_) => {
+                self.finished = true;
+                Err(Error::OutcomeUnknown)
+            }
+        }
     }
 }
 
@@ -498,6 +566,7 @@ mod tests {
             id: "id".into(),
             operation: Operation::Csv,
             deadline: Instant::now() + Duration::from_secs(1),
+            finished: false,
         };
         job.request_status().unwrap();
         let mut control = [0u8; 1];
@@ -510,6 +579,8 @@ mod tests {
         assert_eq!(control, [b'C']);
         peer.write_all(b"CANCELLED id\n").unwrap();
         assert_eq!(job.next_event().unwrap(), Event::Cancelled("id".into()));
+        assert!(matches!(job.cancel(), Err(Error::Finished)));
+        assert!(matches!(job.next_event(), Err(Error::Finished)));
     }
 
     #[test]
