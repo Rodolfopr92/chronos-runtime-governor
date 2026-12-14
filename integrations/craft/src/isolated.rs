@@ -49,7 +49,8 @@ impl IsolatedCraft {
         if !Path::new("/usr/bin/bwrap").is_file() {
             return Err(failed("bubblewrap unavailable"));
         }
-        let parent = validate_parent(cgroup_parent).map_err(|_| failed("cgroup delegation unavailable"))?;
+        let parent =
+            validate_parent(cgroup_parent).map_err(|_| failed("cgroup delegation unavailable"))?;
         let probe = Group::create(&parent).map_err(|_| failed("cgroup policy unavailable"))?;
         drop(probe);
         worker.cgroup_parent = Some(parent);
@@ -63,9 +64,20 @@ impl IsolatedCraft {
     ) -> ChronosResult<CooperativeJob<CsvProfile>> {
         check_file(&file)?;
         let worker = self.clone();
-        let reservation = if self.cgroup_parent.is_some() { 192 } else { 144 };
+        let reservation = if self.cgroup_parent.is_some() {
+            192
+        } else {
+            144
+        };
         runtime.submit_blocking(WorkspaceOperation::Indexing, reservation, move |token| {
-            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME, worker.cgroup_parent.as_deref())?;
+            let response = run_worker(
+                &worker.executable,
+                "csv",
+                file,
+                &token,
+                WALL_TIME,
+                worker.cgroup_parent.as_deref(),
+            )?;
             let v = numbers(&response, "csv", 4)?;
             let delimiter = u32::try_from(v[3])
                 .ok()
@@ -90,12 +102,23 @@ impl IsolatedCraft {
     ) -> ChronosResult<CooperativeJob<MailProfile>> {
         check_file(&file)?;
         let worker = self.clone();
-        let reservation = if self.cgroup_parent.is_some() { 192 } else { 144 };
+        let reservation = if self.cgroup_parent.is_some() {
+            192
+        } else {
+            144
+        };
         runtime.submit_blocking(
             WorkspaceOperation::AttachmentProcessing,
             reservation,
             move |token| {
-                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME, worker.cgroup_parent.as_deref())?;
+                let response = run_worker(
+                    &worker.executable,
+                    "mail",
+                    file,
+                    &token,
+                    WALL_TIME,
+                    worker.cgroup_parent.as_deref(),
+                )?;
                 let v = numbers(&response, "mail", 5)?;
                 if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2]
                 {
@@ -178,7 +201,10 @@ fn run_worker(
         // This trusted launcher joins its group BEFORE executing bubblewrap.
         // No untrusted bytes are read outside the namespace.
         let mut cmd = Command::new(executable);
-        cmd.arg("--join-cgroup").arg(group.path()).arg(executable).arg(mode);
+        cmd.arg("--join-cgroup")
+            .arg(group.path())
+            .arg(executable)
+            .arg(mode);
         cmd
     } else {
         let mut cmd = Command::new("/usr/bin/prlimit");
