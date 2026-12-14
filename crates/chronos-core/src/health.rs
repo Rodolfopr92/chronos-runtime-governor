@@ -1,6 +1,6 @@
 use crate::error::{ChronosError, ChronosResult};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,7 +86,7 @@ impl HealthService {
         state.cached = None;
         fs::create_dir_all(&self.root).map_err(storage)?;
         fs::create_dir_all(&self.vault_path).map_err(storage)?;
-        let conn = self.connection()?;
+        let conn = self.open_connection(true)?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              CREATE TABLE IF NOT EXISTS demo_events (
@@ -156,6 +156,7 @@ impl HealthService {
     }
 
     fn refresh(&self, state: &mut HealthState) -> ChronosResult<HealthSnapshot> {
+        state.cached = None;
         let snapshot = self.scan()?;
         state.cached = Some((Instant::now(), snapshot.clone()));
         Ok(snapshot)
@@ -282,11 +283,11 @@ impl HealthService {
         let page_count = scalar(&conn, "PRAGMA page_count")?;
         let table_count = scalar(
             &conn,
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND lower(name) NOT GLOB 'sqlite_*'",
         )?;
         let mut statement = conn
             .prepare(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+                "SELECT name FROM sqlite_master WHERE type='table' AND lower(name) NOT GLOB 'sqlite_*'",
             )
             .map_err(storage)?;
         let tables = statement
@@ -300,8 +301,8 @@ impl HealthService {
         }
         Ok(DatabaseHealth {
             storage_label: "local://chronos-showcase.db".into(),
-            db_size_bytes: file_size(&self.db_path),
-            wal_size_bytes: file_size(Path::new(&format!("{}-wal", self.db_path.display()))),
+            db_size_bytes: file_size(&self.db_path, false)?,
+            wal_size_bytes: file_size(&wal_path(&self.db_path), true)?,
             integrity_ok: integrity_message == "ok",
             integrity_message,
             freelist_pages,
@@ -349,7 +350,15 @@ impl HealthService {
     }
 
     fn connection(&self) -> ChronosResult<Connection> {
-        let conn = Connection::open(&self.db_path).map_err(storage)?;
+        self.open_connection(false)
+    }
+
+    fn open_connection(&self, create: bool) -> ChronosResult<Connection> {
+        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+        if create {
+            flags |= OpenFlags::SQLITE_OPEN_CREATE;
+        }
+        let conn = Connection::open_with_flags(&self.db_path, flags).map_err(storage)?;
         conn.busy_timeout(Duration::from_secs(2)).map_err(storage)?;
         Ok(conn)
     }
@@ -359,10 +368,19 @@ fn scalar(conn: &Connection, sql: &str) -> ChronosResult<i64> {
     conn.query_row(sql, [], |row| row.get(0)).map_err(storage)
 }
 
-fn file_size(path: &Path) -> u64 {
-    fs::metadata(path)
-        .map(|metadata| metadata.len())
-        .unwrap_or(0)
+fn wal_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push("-wal");
+    PathBuf::from(name)
+}
+
+fn file_size(path: &Path, allow_missing: bool) -> ChronosResult<u64> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(metadata.len()),
+        Ok(_) => Err(storage("database path is not a regular file")),
+        Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(storage(error)),
+    }
 }
 
 fn storage(error: impl std::fmt::Display) -> ChronosError {
@@ -435,6 +453,43 @@ mod tests {
         service.record_snapshot().unwrap();
         let after = service.cached_snapshot(Duration::from_secs(60)).unwrap();
         assert_eq!(after.database.total_rows, before.database.total_rows + 2);
+    }
+
+    #[test]
+    fn inspection_does_not_recreate_missing_database() {
+        let temp = tempdir().unwrap();
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().unwrap();
+        service.cached_snapshot(Duration::from_secs(60)).unwrap();
+        fs::remove_file(&service.db_path).unwrap();
+        assert!(service.snapshot().is_err());
+        assert!(service.cached_snapshot(Duration::from_secs(60)).is_err());
+        assert!(service.benchmark(1).is_err());
+        assert!(!service.db_path.exists());
+    }
+
+    #[test]
+    fn sqlite_prefix_filter_does_not_exclude_user_tables() {
+        let temp = tempdir().unwrap();
+        let service = HealthService::new(temp.path());
+        service.initialize_demo().unwrap();
+        let before = service.snapshot().unwrap();
+        service
+            .connection()
+            .unwrap()
+            .execute_batch("CREATE TABLE sqliteExample (value INTEGER); INSERT INTO sqliteExample VALUES (1);")
+            .unwrap();
+        let after = service.snapshot().unwrap();
+        assert_eq!(after.database.table_count, before.database.table_count + 1);
+        assert_eq!(after.database.total_rows, before.database.total_rows + 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wal_path_preserves_non_utf8_components() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/db\xff"));
+        assert_eq!(wal_path(path).as_os_str().as_bytes(), b"/tmp/db\xff-wal");
     }
 
     #[test]
