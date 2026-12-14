@@ -83,7 +83,10 @@ impl IsolatedCraft {
                 .ok()
                 .and_then(char::from_u32)
                 .ok_or_else(|| failed("invalid worker delimiter"))?;
-            if v[0] > MAX_BYTES || v[1] > chronos_client::MAX_CSV_RECORDS || v[2] > chronos_client::MAX_CSV_FIELDS {
+            if v[0] > MAX_BYTES
+                || v[1] > chronos_client::MAX_CSV_RECORDS
+                || v[2] > chronos_client::MAX_CSV_FIELDS
+            {
                 return Err(failed("invalid worker CSV counts"));
             }
             Ok(CsvProfile {
@@ -120,7 +123,11 @@ impl IsolatedCraft {
                     worker.cgroup_parent.as_deref(),
                 )?;
                 let v = numbers(&response, "mail", 5)?;
-                if v[0] > MAX_BYTES || v[1] > chronos_client::MAX_MAIL_PARTS || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2]
+                if v[0] > MAX_BYTES
+                    || v[1] > chronos_client::MAX_MAIL_PARTS
+                    || v[2] > MAX_BYTES
+                    || v[3] > v[1]
+                    || v[4] > v[2]
                 {
                     return Err(failed("invalid worker mail counts"));
                 }
