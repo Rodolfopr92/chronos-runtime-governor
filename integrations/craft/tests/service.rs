@@ -160,6 +160,54 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     writeln!(oversized, "CHRONOS/1 gridcraft {grid} csv 8388609").unwrap();
     assert_eq!(line(&mut BufReader::new(oversized)), "ERR size\n");
 
+    // A small mixed-client soak checks repeated release and re-admission.
+    // This is not a throughput benchmark or proof against hostile input.
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            for _ in 0..12 {
+                let mut job = open(directory, "gridcraft", &grid, "csv", b"a,b\n1,2\n");
+                assert!(line(&mut job).starts_with("JOB "));
+                assert!(line(&mut job).starts_with("OK "));
+            }
+        });
+        let b = scope.spawn(|| {
+            for _ in 0..12 {
+                let mut job = open(
+                    directory,
+                    "mailcraft",
+                    &mail,
+                    "mail",
+                    b"Content-Type: text/plain\r\n\r\nhello",
+                );
+                assert!(line(&mut job).starts_with("JOB "));
+                assert!(line(&mut job).starts_with("OK "));
+            }
+        });
+        a.join().unwrap();
+        b.join().unwrap();
+    });
+
+    // Closing an accepted connection requests cancellation. Completion
+    // may race disconnect; either way the next admission must recover.
+    let mut abandoned = open(directory, "gridcraft", &grid, "csv", b"a,b\n1,2\n");
+    assert!(line(&mut abandoned).starts_with("JOB "));
+    drop(abandoned);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut retry = open(directory, "gridcraft", &grid, "csv", b"a,b\n");
+        let answer = line(&mut retry);
+        if answer.starts_with("JOB ") {
+            assert!(line(&mut retry).starts_with("OK "));
+            break;
+        }
+        assert!(matches!(
+            answer.as_str(),
+            "ERR application-busy\n" | "ERR admission\n"
+        ));
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
     drop(daemon.0.stdin.take());
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     loop {
