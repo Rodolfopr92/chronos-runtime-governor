@@ -57,3 +57,7 @@ npm run build
 ```
 
 Next independent agent should read this report alongside RUNTIME_SYSTEM_MAP.md, CORE_STABILIZATION.md and WORKSPACE_REVIEW.md; preserve other agents' work; record head SHA, lockfile and toolchain; challenge every new invariant with targeted reproducer. Do not certify latest head based on older run or infer GUI startup from a successful Rust compile. Do not merge until full CI and appropriate local native smoke tests.
+
+### Verified follow-up
+
+[Run 64](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49401284144) at 140fa0f: core-fast passed all 35 Rust tests, Craft job passed 9 tests, examples and both measurement profiles, frontend passed. [Run 65 core-fast](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49401317684/job/152051613242) at 569e30b: formatting, locked Clippy, all 35 Rust tests (21 unit, 4 lifecycle, 10 workspace) and native example passed, including all six new tests. Frontend job passed. Full desktop and optimized Craft checks of 569e30b still pending at this observation. Earlier complete run 57 is the known-good full baseline. No native GUI execution claimed.
