@@ -76,7 +76,9 @@ impl HealthService {
     }
 
     fn state(&self) -> ChronosResult<MutexGuard<'_, HealthState>> {
-        self.state.lock().map_err(|_| storage("health state poisoned"))
+        self.state
+            .lock()
+            .map_err(|_| storage("health state poisoned"))
     }
 
     pub fn initialize_demo(&self) -> ChronosResult<()> {
@@ -414,8 +416,14 @@ mod tests {
         )
         .unwrap();
         assert!(service.record_snapshot().is_err());
-        assert_eq!(scalar(&conn, "SELECT COUNT(*) FROM nest_metrics").unwrap(), 0);
-        assert_eq!(scalar(&conn, "SELECT COUNT(*) FROM vault_metrics").unwrap(), 0);
+        assert_eq!(
+            scalar(&conn, "SELECT COUNT(*) FROM nest_metrics").unwrap(),
+            0
+        );
+        assert_eq!(
+            scalar(&conn, "SELECT COUNT(*) FROM vault_metrics").unwrap(),
+            0
+        );
     }
 
     #[test]
