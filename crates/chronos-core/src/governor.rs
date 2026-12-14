@@ -1,10 +1,11 @@
 use crate::config::{GovernorConfig, PoolPolicy};
 use crate::error::{ChronosError, ChronosResult};
+use crate::workspace::{Admission, WorkspaceLimits};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
@@ -185,6 +186,7 @@ pub struct Governor {
     heavy: Arc<Semaphore>,
     ingest: Arc<Semaphore>,
     ledger: Arc<Mutex<Ledger>>,
+    workspace: Arc<Mutex<Weak<Admission>>>,
     events: broadcast::Sender<GovernorEvent>,
 }
 
@@ -201,6 +203,7 @@ impl Governor {
             ingest: Arc::new(Semaphore::new(config.ingest.capacity)),
             config: Arc::new(config),
             ledger: Arc::new(Mutex::new(Ledger::default())),
+            workspace: Arc::new(Mutex::new(Weak::new())),
             events,
         }
     }
@@ -287,6 +290,24 @@ impl Governor {
                 .await
         });
         Ok(CooperativeJob { id, token, join })
+    }
+
+    pub(crate) fn workspace_admission(
+        &self,
+        limits: WorkspaceLimits,
+    ) -> ChronosResult<Arc<Admission>> {
+        let mut current = self.workspace.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(admission) = current.upgrade() {
+            if admission.limits != limits {
+                return Err(ChronosError::WorkloadFailed(
+                    "workspace already has different admission limits".into(),
+                ));
+            }
+            return Ok(admission);
+        }
+        let admission = Arc::new(Admission::new(limits)?);
+        *current = Arc::downgrade(&admission);
+        Ok(admission)
     }
 
     fn ledger(&self) -> MutexGuard<'_, Ledger> {
