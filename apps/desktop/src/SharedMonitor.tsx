@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 interface SharedSnapshot {
   generation: string | null;
+  admission: { waiting: number; admitted: number; rejected: number; timedOut: number; abandoned: number; peakWaiting: number; maxWaitUsec: number } | null;
   receivedAt: string;
   availableSlots: number;
   availableMemoryMib: number;
@@ -87,6 +88,9 @@ export default function SharedMonitor() {
           {restarted && <p role="status">Authority restarted; counters belong to the new session.</p>}
           <p>{snapshot.availableSlots} global slots · {snapshot.availableMemoryMib} MiB admission capacity</p>
           <p>{snapshot.completed} completed · {snapshot.failed} failed · {snapshot.cancelled} cancelled · {snapshot.timedOut} timed out</p>
+          {snapshot.admission ? (
+            <p>{snapshot.admission.waiting} waiting for admission · peak {snapshot.admission.peakWaiting} · longest admitted wait {(snapshot.admission.maxWaitUsec / 1000).toFixed(1)} ms · {snapshot.admission.timedOut} admission timeouts</p>
+          ) : <p>Admission queue telemetry unavailable.</p>}
           {snapshot.applications.map(app => (
             <p key={app.name}>{app.name}: {app.availableSlots} effective slots, {app.availableMemoryMib} MiB effective capacity · {app.sessionActive ? "session active" : "no active session"}</p>
           ))}
