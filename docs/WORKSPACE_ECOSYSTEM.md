@@ -21,7 +21,7 @@ Chronos is a native resource-admission service, not a mail server, editor, crede
 
 ## Boundaries before full integration
 
-- Keep the Craft dependency/toolchain isolated; only the isolated adapter workspace pulls it today. Keep revision pins and review all transitive dependencies and license notices. Resolve a Cargo.lock for the integration before release.
+- Keep the Craft dependency/toolchain isolated; only the isolated adapter workspace pulls it today. Keep revision pins and review all transitive dependencies and license notices. The integration Cargo.lock is now generated and committed; review dependencies and license notices before release.
 - Native memory estimates are not RSS limits. Measure parser peak memory and derive conservative reservations. Run untrusted parsers in an OS-restricted worker with a wall-clock deadline and memory/CPU caps; do not rely on cooperative cancellation alone.
 - For external CLI workers, allowlist operation/format pairs and installed executable identities; stage authorized inputs; do not use a shell. Bound stdout/stderr and output files; terminate and reap entire process trees on cancellation. These workers are not implemented yet.
 - Browser editors need a separate host policy for tab/worker lifetimes, dirty documents, WASM linear memory and GPU resources. Chronos native counters cannot measure browser GPU usage. No browser-side governor is implemented here.
@@ -36,8 +36,8 @@ cargo run --manifest-path integrations/craft/Cargo.toml --example mail_profile -
 cargo test --manifest-path integrations/craft/Cargo.toml
 ```
 
-Expected sample summary: 3 records (including header), maximum 3 fields, comma delimiter. The quoted newline belongs to one record. This is a real parser call through Chronos, not a simulated sleep. Integration CI has its own job. The CSV integration passed formatting, Clippy and five tests in [CI run 8](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49394535993). The later MIME changes require verification on the latest head. The authoring environment lacks Cargo.
+Expected sample summary: 3 records (including header), maximum 3 fields, comma delimiter. The quoted newline belongs to one record. This is a real parser call through Chronos, not a simulated sleep. Integration CI has its own job. The CSV integration passed formatting, Clippy and five tests in [CI run 8](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49394535993). The expanded CSV/MIME baseline subsequently passed full CI run 19 (see WORKSPACE_REVIEW.md). Later runtime review changes require their own verification. The authoring environment lacks Cargo.
 
-Next gates: green CI, locked dependencies, benchmark representative CSVs and MIME, then isolate and profile DOCX metadata extraction. Only then consider a typed service for real editor and mail clients.
+Next gates: green CI on the latest head, dependency review, benchmark representative CSVs and MIME, then isolate and profile DOCX metadata extraction. Only then consider a typed service for real editor and mail clients.
 
 The desktop SQLite benchmark now uses cooperative job ownership and checks cancellation between queries. The desktop event bridge continues after lagged broadcast messages rather than permanently exiting; consumers still need snapshot-based reconciliation for lost events.
