@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -38,6 +39,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     // The ordinary test suite remains usable on Linux without user namespaces.
     // CI explicitly runs this test with --ignored and requires the sandbox.
     let parent = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let cgroup_parent =
         std::env::var_os("CHRONOS_CGROUP_PARENT").expect("delegated cgroup required");
     let mut daemon = Daemon(
