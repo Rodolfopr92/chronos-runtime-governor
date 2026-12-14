@@ -1,7 +1,7 @@
 //! A bounded Linux local service for trusted same-user Craft clients.
 //! Credentials scope application quotas; they are not isolation from the OS user.
-use crate::host::{CraftHost, Operation, Profile};
 use crate::MAX_BYTES;
+use crate::host::{CraftHost, Operation, Profile};
 use chronos_core::{Governor, WorkspaceLimits, WorkspaceRuntime};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -139,7 +139,10 @@ impl LocalService {
         for session in sessions {
             let _ = session.join();
         }
-        if !self.runtime.block_on(self.governor.shutdown(Duration::from_secs(15))) {
+        if !self
+            .runtime
+            .block_on(self.governor.shutdown(Duration::from_secs(15)))
+        {
             return Err(other("service drain incomplete"));
         }
         result
@@ -269,8 +272,11 @@ fn session(
                     ),
                     Profile::Mail(p) => format!(
                         "OK {id} mail {} {} {} {} {}\n",
-                        p.input_bytes, p.leaf_parts, p.decoded_bytes,
-                        p.attachment_candidates, p.attachment_bytes
+                        p.input_bytes,
+                        p.leaf_parts,
+                        p.decoded_bytes,
+                        p.attachment_candidates,
+                        p.attachment_bytes
                     ),
                 };
                 return stream.write_all(output.as_bytes());
