@@ -245,9 +245,7 @@ impl Governor {
         let supervisor_token = token.clone();
         let governor = self.clone();
         let join = runtime.spawn(async move {
-            governor
-                .register_with(id, &request, supervisor_token)
-                .await;
+            governor.register_with(id, &request, supervisor_token).await;
             governor
                 .run_registered_with(id, request, move |token| async move {
                     if token.is_cancelled() {
@@ -257,7 +255,9 @@ impl Governor {
                     tokio::spawn(async move { task(token).await })
                         .await
                         .map_err(|_| {
-                            ChronosError::WorkloadFailed("workspace task panicked or stopped".into())
+                            ChronosError::WorkloadFailed(
+                                "workspace task panicked or stopped".into(),
+                            )
                         })?
                 })
                 .await
