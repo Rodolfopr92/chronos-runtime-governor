@@ -6,7 +6,6 @@ use chronos_core::{Governor, WorkspaceLimits, WorkspaceRuntime};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -63,36 +62,22 @@ fn other(message: &str) -> io::Error {
     io::Error::other(message.to_owned())
 }
 
-fn effective_uid() -> u32 {
-    // SAFETY: geteuid takes no arguments and has no memory preconditions.
-    unsafe { libc::geteuid() }
+// Use Tokio's safe SO_PEERCRED wrapper. Registration is synchronous and
+// the socket is returned to blocking mode before the session reads from it.
+fn checked_peer(stream: UnixStream, runtime: &Handle) -> io::Result<(UnixStream, u32)> {
+    stream.set_nonblocking(true)?;
+    let _entered = runtime.enter();
+    let stream = tokio::net::UnixStream::from_std(stream)?;
+    let uid = stream.peer_cred()?.uid();
+    let stream = stream.into_std()?;
+    stream.set_nonblocking(false)?;
+    Ok((stream, uid))
 }
 
-fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: stream keeps the fd live; cred and size are initialized,
-    // writable objects of the exact sizes required by SO_PEERCRED.
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut size,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if size as usize != std::mem::size_of::<libc::ucred>() {
-        return Err(other("invalid peer credentials"));
-    }
-    Ok(cred.uid)
+fn effective_uid(runtime: &Handle) -> io::Result<u32> {
+    let (local, _peer) = UnixStream::pair()?;
+    let (_, uid) = checked_peer(local, runtime)?;
+    Ok(uid)
 }
 
 fn private_parent(parent: &Path, uid: u32) -> io::Result<PathBuf> {
@@ -126,7 +111,7 @@ impl LocalService {
         if applications.is_empty() || applications.len() > 32 {
             return Err(other("invalid application count"));
         }
-        let uid = effective_uid();
+        let uid = effective_uid(&runtime)?;
         let parent = private_parent(parent, uid)?;
         let lock = OpenOptions::new()
             .write(true)
@@ -321,15 +306,16 @@ fn matches_secret(a: &str, b: &str) -> bool {
 }
 
 fn session(
-    mut stream: UnixStream,
+    stream: UnixStream,
     clients: &HashMap<String, Client>,
     runtime: &Handle,
     stop: &CancellationToken,
     uid: u32,
 ) -> io::Result<()> {
+    let (mut stream, peer) = checked_peer(stream, runtime)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    if peer_uid(&stream)? != uid {
+    if peer != uid {
         return stream.write_all(b"ERR auth\n");
     }
     let deadline = Instant::now() + UPLOAD_TIMEOUT;
