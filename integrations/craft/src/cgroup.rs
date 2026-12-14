@@ -57,6 +57,14 @@ impl Group {
         Ok(Self { path })
     }
 
+    pub(crate) fn cpu_usage_usec(&self) -> io::Result<u64> {
+        let stat = fs::read_to_string(self.path.join("cpu.stat"))?;
+        stat.lines()
+            .find_map(|line| line.strip_prefix("usage_usec "))
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| io::Error::other("invalid cgroup CPU accounting"))
+    }
+
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -78,11 +86,11 @@ impl Drop for Group {
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => break,
                 _ => {
-                    if let Err(error) = fs::write(self.path.join("cgroup.kill"), "1") {
-                        if !reported {
-                            eprintln!("CHRONOS cgroup drain blocked: {error}");
-                            reported = true;
-                        }
+                    if let Err(error) = fs::write(self.path.join("cgroup.kill"), "1")
+                        && !reported
+                    {
+                        eprintln!("CHRONOS cgroup drain blocked: {error}");
+                        reported = true;
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
