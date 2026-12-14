@@ -18,6 +18,9 @@ impl Operation {
 
 pub const MAX_INPUT: u64 = 8 * 1024 * 1024;
 pub const MAX_LINE: usize = 256;
+pub const MAX_CSV_RECORDS: usize = 100_000;
+pub const MAX_CSV_FIELDS: usize = 256;
+pub const MAX_MAIL_PARTS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -42,7 +45,15 @@ pub enum Event {
     Pending(String),
     Completed(String, Profile),
     Cancelled(String),
-    Failed(String),
+    Failed(String, Failure),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    QueueTimeout,
+    Execution,
+    Internal,
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
