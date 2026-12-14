@@ -1,0 +1,94 @@
+#![cfg(target_os = "linux")]
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+struct Daemon(Child);
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn open(directory: &Path, app: &str, token: &str, op: &str, body: &[u8]) -> BufReader<UnixStream> {
+    let mut stream = UnixStream::connect(directory.join("service.sock")).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    stream.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+    writeln!(stream, "CHRONOS/1 {app} {token} {op} {}", body.len()).unwrap();
+    stream.write_all(body).unwrap();
+    BufReader::new(stream)
+}
+
+fn line(stream: &mut BufReader<UnixStream>) -> String {
+    let mut output = String::new();
+    assert_ne!(stream.read_line(&mut output).unwrap(), 0);
+    output
+}
+
+#[test]
+#[ignore = "requires Linux bubblewrap and permitted user namespaces"]
+fn separate_daemon_process_authenticates_and_profiles_two_clients() {
+    // The ordinary test suite remains usable on Linux without user namespaces.
+    // CI explicitly runs this test with --ignored and requires the sandbox.
+    let parent = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon(
+        Command::new(env!("CARGO_BIN_EXE_chronos-craft-service"))
+            .arg(parent.path())
+            .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
+            .args(["gridcraft", "mailcraft"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut ready = String::new();
+    BufReader::new(daemon.0.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let directory = Path::new(ready.trim().strip_prefix("READY ").unwrap());
+    let grid = std::fs::read_to_string(directory.join("gridcraft.token")).unwrap();
+    let mail = std::fs::read_to_string(directory.join("mailcraft.token")).unwrap();
+
+    let mut wrong = open(directory, "gridcraft", &mail, "csv", b"");
+    assert_eq!(line(&mut wrong), "ERR auth\n");
+    let mut unknown = open(directory, "gridcraft", &grid, "unknown", b"");
+    assert_eq!(line(&mut unknown), "ERR operation\n");
+
+    let mut csv = open(directory, "gridcraft", &grid, "csv", b"a,b\n1,2\n");
+    let mut eml = open(
+        directory,
+        "mailcraft",
+        &mail,
+        "mail",
+        b"Content-Type: text/plain\r\n\r\nhello",
+    );
+    let csv_job = line(&mut csv);
+    let mail_job = line(&mut eml);
+    assert!(csv_job.starts_with("JOB "));
+    assert!(mail_job.starts_with("JOB "));
+    assert_ne!(csv_job, mail_job);
+    let csv_id = csv_job.trim().strip_prefix("JOB ").unwrap();
+    let mail_id = mail_job.trim().strip_prefix("JOB ").unwrap();
+    assert_eq!(line(&mut csv), format!("OK {csv_id} csv 8 2 2 44\n"));
+    assert!(line(&mut eml).starts_with(&format!("OK {mail_id} mail ")));
+
+    let mut oversized = UnixStream::connect(directory.join("service.sock")).unwrap();
+    oversized.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    writeln!(oversized, "CHRONOS/1 gridcraft {grid} csv 8388609").unwrap();
+    assert_eq!(line(&mut BufReader::new(oversized)), "ERR size\n");
+
+    drop(daemon.0.stdin.take());
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = daemon.0.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "daemon did not drain");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!directory.exists());
+}
