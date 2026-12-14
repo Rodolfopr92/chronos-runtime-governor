@@ -1,5 +1,6 @@
 //! Linux-only, resource-limited subprocess adapter for the trusted Craft worker.
 //! No shell, user-selected executable, network sandbox or descendant guarantee.
+use crate::cgroup::{Group, validate_parent};
 use crate::{CsvProfile, MAX_BYTES, check_file, failed, mime::MailProfile};
 use chronos_core::governor::CooperativeJob;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
@@ -21,7 +22,7 @@ const WALL_TIME: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub struct IsolatedCraft {
     executable: PathBuf,
-    sandbox: bool,
+    cgroup_parent: Option<PathBuf>,
 }
 
 impl IsolatedCraft {
@@ -37,18 +38,21 @@ impl IsolatedCraft {
         }
         Ok(Self {
             executable,
-            sandbox: false,
+            cgroup_parent: None,
         })
     }
 
     /// Explicitly require namespaces. A launch/setup failure is terminal;
     /// never retry outside the sandbox.
-    pub fn sandboxed(executable: &Path) -> ChronosResult<Self> {
+    pub fn sandboxed(executable: &Path, cgroup_parent: &Path) -> ChronosResult<Self> {
         let mut worker = Self::new(executable)?;
         if !Path::new("/usr/bin/bwrap").is_file() {
             return Err(failed("bubblewrap unavailable"));
         }
-        worker.sandbox = true;
+        let parent = validate_parent(cgroup_parent).map_err(|_| failed("cgroup delegation unavailable"))?;
+        let probe = Group::create(&parent).map_err(|_| failed("cgroup policy unavailable"))?;
+        drop(probe);
+        worker.cgroup_parent = Some(parent);
         Ok(worker)
     }
 
@@ -59,8 +63,9 @@ impl IsolatedCraft {
     ) -> ChronosResult<CooperativeJob<CsvProfile>> {
         check_file(&file)?;
         let worker = self.clone();
-        runtime.submit_blocking(WorkspaceOperation::Indexing, 144, move |token| {
-            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME, worker.sandbox)?;
+        let reservation = if self.cgroup_parent.is_some() { 192 } else { 144 };
+        runtime.submit_blocking(WorkspaceOperation::Indexing, reservation, move |token| {
+            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME, worker.cgroup_parent.as_deref())?;
             let v = numbers(&response, "csv", 4)?;
             let delimiter = u32::try_from(v[3])
                 .ok()
@@ -85,11 +90,12 @@ impl IsolatedCraft {
     ) -> ChronosResult<CooperativeJob<MailProfile>> {
         check_file(&file)?;
         let worker = self.clone();
+        let reservation = if self.cgroup_parent.is_some() { 192 } else { 144 };
         runtime.submit_blocking(
             WorkspaceOperation::AttachmentProcessing,
-            144,
+            reservation,
             move |token| {
-                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME, worker.sandbox)?;
+                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME, worker.cgroup_parent.as_deref())?;
                 let v = numbers(&response, "mail", 5)?;
                 if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2]
                 {
@@ -141,7 +147,7 @@ fn run_worker(
     mut file: File,
     token: &CancellationToken,
     wall_time: Duration,
-    sandbox: bool,
+    cgroup_parent: Option<&Path>,
 ) -> ChronosResult<String> {
     if token.is_cancelled() {
         return Err(ChronosError::Cancelled);
@@ -162,31 +168,24 @@ fn run_worker(
     let stdout = output
         .try_clone()
         .map_err(|_| failed("cannot duplicate output"))?;
-    let mut command = if sandbox {
-        let mut cmd = Command::new("/usr/bin/bwrap");
-        cmd.args([
-            "--unshare-all", "--disable-userns", "--die-with-parent",
-            "--new-session", "--cap-drop", "ALL", "--clearenv",
-            "--ro-bind", "/usr/lib", "/usr/lib",
-            "--ro-bind-try", "/usr/lib64", "/usr/lib64",
-            "--ro-bind-try", "/lib", "/lib",
-            "--ro-bind-try", "/lib64", "/lib64",
-            "--ro-bind", "/usr/bin/prlimit", "/limit",
-            "--proc", "/proc", "--dev", "/dev",
-            "--ro-bind",
-        ]);
-        cmd.arg(executable).args(["/worker", "--remount-ro", "/", "--chdir", "/", "--", "/limit"]);
+    // Declared before the child guard: on unwind the direct child is reaped
+    // first, then the whole cgroup is killed/drained before returning.
+    let group = cgroup_parent
+        .map(Group::create)
+        .transpose()
+        .map_err(|_| failed("cannot allocate worker cgroup"))?;
+    let mut command = if let Some(group) = &group {
+        // This trusted launcher joins its group BEFORE executing bubblewrap.
+        // No untrusted bytes are read outside the namespace.
+        let mut cmd = Command::new(executable);
+        cmd.arg("--join-cgroup").arg(group.path()).arg(executable).arg(mode);
         cmd
     } else {
-        Command::new("/usr/bin/prlimit")
+        let mut cmd = Command::new("/usr/bin/prlimit");
+        limits(&mut cmd).arg(executable).arg(mode);
+        cmd
     };
     let child = command
-        .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
-        .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
-        .arg(format!("--fsize={MAX_OUTPUT}:{MAX_OUTPUT}"))
-        .args(["--core=0:0", "--nofile=32:32", "--"])
-        .arg(if sandbox { Path::new("/worker") } else { executable })
-        .arg(mode)
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::from(input))
@@ -218,6 +217,7 @@ fn run_worker(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+    drop(group);
     output
         .rewind()
         .map_err(|_| failed("cannot rewind worker output"))?;
@@ -232,6 +232,71 @@ fn run_worker(
     Ok(response)
 }
 
+fn limits(command: &mut Command) -> &mut Command {
+    command
+        .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
+        .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
+        .arg(format!("--fsize={MAX_OUTPUT}:{MAX_OUTPUT}"))
+        .args(["--core=0:0", "--nofile=32:32", "--"])
+}
+
+/// Internal trusted launcher entry point. The host supplies all paths; client
+/// input only reaches stdin after successful cgroup membership and sandbox exec.
+#[doc(hidden)]
+pub fn launch_sandbox(group: &Path, executable: &Path, mode: &str) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    if !matches!(mode, "csv" | "mail") {
+        return Err(std::io::Error::other("invalid parser mode"));
+    }
+    std::fs::write(group.join("cgroup.procs"), std::process::id().to_string())?;
+    let mut command = Command::new("/usr/bin/bwrap");
+    command.args([
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--unshare-cgroup",
+        "--disable-userns",
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+        "--ro-bind",
+        "/usr/lib",
+        "/usr/lib",
+        "--ro-bind-try",
+        "/usr/lib64",
+        "/usr/lib64",
+        "--ro-bind-try",
+        "/lib",
+        "/lib",
+        "--ro-bind-try",
+        "/lib64",
+        "/lib64",
+        "--ro-bind",
+        "/usr/bin/prlimit",
+        "/limit",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--ro-bind",
+    ]);
+    command.arg(executable).args([
+        "/worker",
+        "--remount-ro",
+        "/",
+        "--chdir",
+        "/",
+        "--",
+        "/limit",
+    ]);
+    limits(&mut command).args(["/worker", mode]);
+    Err(command.exec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,7 +309,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &CancellationToken::new(),
             Duration::from_millis(30),
-            false,
+            None,
         );
         assert!(
             matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline"))
@@ -260,7 +325,7 @@ mod tests {
                 tempfile::tempfile().unwrap(),
                 &CancellationToken::new(),
                 Duration::from_secs(2),
-                false,
+                None,
             )
             .unwrap();
             assert_eq!(
@@ -284,7 +349,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &token,
             Duration::from_secs(2),
-            false,
+            None,
         );
         trigger.join().unwrap();
         assert!(matches!(result, Err(ChronosError::Cancelled)));
@@ -298,7 +363,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &CancellationToken::new(),
             Duration::from_secs(2),
-            false,
+            None,
         );
         assert!(result.is_err());
     }
