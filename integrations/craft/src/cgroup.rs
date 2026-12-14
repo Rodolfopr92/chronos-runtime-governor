@@ -246,7 +246,7 @@ mod tests {
         drop(group);
         assert!(!child.wait().unwrap().success());
         assert!(!path.exists());
-        let stale = Group::create(&parent).unwrap();
+        let stale = Group::create(&parent, crate::profiles::profile("csv")).unwrap();
         let stale_path = stale.path().to_owned();
         recover_empty_groups(&parent).unwrap();
         assert!(!stale_path.exists());
