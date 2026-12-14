@@ -20,4 +20,4 @@ pub use governor::{
 pub use health::{BenchmarkResult, DatabaseHealth, HealthService, HealthSnapshot, VaultHealth};
 pub use sampler::{SystemSampler, SystemSnapshot};
 
-pub use workspace::{WorkspaceCapacity, WorkspaceLimits, WorkspaceOperation, WorkspaceRuntime};
+pub use workspace::{AdmissionSnapshot, WorkspaceCapacity, WorkspaceLimits, WorkspaceOperation, WorkspaceRuntime};
