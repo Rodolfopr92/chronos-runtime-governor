@@ -2,6 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 interface SharedSnapshot {
+  generation: string | null;
+  receivedAt: string;
   availableSlots: number;
   availableMemoryMib: number;
   completed: number;
@@ -13,18 +15,39 @@ interface SharedSnapshot {
 
 export default function SharedMonitor() {
   const native = isTauri();
+  const [supported, setSupported] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const generation = useRef(0);
+  const [now, setNow] = useState(Date.now());
+  const [restarted, setRestarted] = useState(false);
+  const authority = useRef<string | null>(null);
+  const received = useRef(0);
+
+  useEffect(() => {
+    if (!native) return;
+    let disposed = false;
+    void invoke<boolean>("shared_service_supported").then(value => {
+      if (!disposed) setSupported(value);
+    }).catch(() => { if (!disposed) setSupported(false); });
+    return () => { disposed = true; };
+  }, [native]);
 
   const refresh = useCallback(async (epoch: number) => {
     if (inFlight.current) return;
     inFlight.current = true;
     try {
       const value = await invoke<SharedSnapshot>("shared_service_snapshot");
-      if (generation.current === epoch) { setSnapshot(value); setError(null); }
+      if (generation.current === epoch) {
+        if (authority.current && value.generation !== authority.current) setRestarted(true);
+        authority.current = value.generation;
+        received.current = Date.now();
+        setNow(received.current);
+        setSnapshot(value);
+        setError(null);
+      }
     } catch {
       if (generation.current === epoch) {
         setSnapshot(null);
@@ -34,26 +57,34 @@ export default function SharedMonitor() {
   }, []);
 
   useEffect(() => {
-    if (!native || !enabled) return;
+    if (!supported || !enabled) return;
     const epoch = ++generation.current;
     void refresh(epoch);
-    const timer = window.setInterval(() => void refresh(epoch), 2000);
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      void refresh(epoch);
+    }, 2000);
     return () => { ++generation.current; window.clearInterval(timer); };
-  }, [enabled, native, refresh]);
+  }, [enabled, supported, refresh]);
 
   return (
     <section className="panel thesis" aria-label="Shared service monitor">
       <strong>Shared native authority · read-only</strong>
       <span>Separate from the local workload laboratory. Admission estimates, not measured memory.</span>
-      {native ? (
+      {supported ? (
         <button type="button" onClick={() => {
+          ++generation.current;
+          authority.current = null;
+          setRestarted(false);
           setSnapshot(null); setError(null); setEnabled(!enabled);
         }}>{enabled ? "Disconnect monitor" : "Connect shared service monitor"}</button>
-      ) : <span>Unavailable in browser simulation.</span>}
+      ) : <span>Shared native monitoring requires Linux.</span>}
       {enabled && !snapshot && !error && <span role="status">Waiting for shared service…</span>}
       {enabled && error && <span role="alert">{error}</span>}
       {enabled && snapshot && (
         <div>
+          <p>Last received: {new Date(snapshot.receivedAt).toLocaleTimeString()} · {now - received.current > 6000 ? "Stale observation" : "Recent observation"}</p>
+          {restarted && <p role="status">Authority restarted; counters belong to the new session.</p>}
           <p>{snapshot.availableSlots} global slots · {snapshot.availableMemoryMib} MiB admission capacity</p>
           <p>{snapshot.completed} completed · {snapshot.failed} failed · {snapshot.cancelled} cancelled · {snapshot.timedOut} timed out</p>
           {snapshot.applications.map(app => (
