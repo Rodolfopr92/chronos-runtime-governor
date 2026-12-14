@@ -1,6 +1,6 @@
 //! Bounded admission for workspace workloads. No editor or transport dependency.
-use crate::{ChronosError, ChronosResult, Governor, TrackedOutput, WorkloadClass, WorkloadRequest};
 use crate::governor::CooperativeJob;
+use crate::{ChronosError, ChronosResult, Governor, TrackedOutput, WorkloadClass, WorkloadRequest};
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -116,7 +116,9 @@ impl WorkspaceRuntime {
             .memory
             .clone()
             .try_acquire_many_owned(memory_mb)
-            .map_err(|_| ChronosError::WorkloadFailed("workspace memory budget exhausted".into()))?;
+            .map_err(|_| {
+                ChronosError::WorkloadFailed("workspace memory budget exhausted".into())
+            })?;
         let request = WorkloadRequest {
             label: operation.label().into(),
             class: operation.class(),
@@ -124,10 +126,11 @@ impl WorkspaceRuntime {
             memory_hint_mb: memory_mb,
             fail: false,
         };
-        self.governor.submit_cooperative(request, move |token| async move {
-            let (_slot, _memory) = (slot, memory);
-            task(token).await
-        })
+        self.governor
+            .submit_cooperative(request, move |token| async move {
+                let (_slot, _memory) = (slot, memory);
+                task(token).await
+            })
     }
 
     /// Blocking workers must check the token at safe checkpoints. Never detach
@@ -145,7 +148,9 @@ impl WorkspaceRuntime {
         self.submit(operation, memory_mb, move |token| async move {
             tokio::task::spawn_blocking(move || task(token))
                 .await
-                .map_err(|_| ChronosError::WorkloadFailed("blocking workspace task stopped".into()))?
+                .map_err(|_| {
+                    ChronosError::WorkloadFailed("blocking workspace task stopped".into())
+                })?
         })
     }
 
