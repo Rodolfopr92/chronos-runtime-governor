@@ -22,3 +22,7 @@ Synthetic fixture: two leaf parts, one named attachment, eight decoded attachmen
 See ../../docs/WORKSPACE_REVIEW.md for CI evidence and benchmark procedure.
 
 Source: https://github.com/storytold/craft-libs/blob/7fcabbefc8cb167a6b024d67cffa137b997604c3/crates/mime/src/lib.rs
+
+## Linux resource-limited worker
+
+Build with `cargo build --locked --manifest-path integrations/craft/Cargo.toml --bin chronos-craft-worker`. Construct `isolated::IsolatedCraft::new` with the absolute trusted installed worker path, then use `csv` or `mail` with an authorized regular file at byte zero. Existing in-process functions are for trusted callers and benchmarks. Linux procfs and /usr/bin/prlimit are required. Limits: 128 MiB virtual address space, 5 CPU seconds, 10s parent wall deadline, 1 KiB output. Not an OS security sandbox or process-tree resource policy. See ../../docs/HIGH_PRIORITY_RUNTIME_2026-12-14.md for precise limits, failure semantics and CI evidence.
