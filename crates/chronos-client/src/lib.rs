@@ -1,0 +1,118 @@
+//! Small native Chronos protocol client. No parser, Tokio, GUI or core dependency.
+#![forbid(unsafe_code)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Csv,
+    Mail,
+}
+
+impl Operation {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Mail => "mail",
+        }
+    }
+}
+
+pub const MAX_INPUT: u64 = 8 * 1024 * 1024;
+pub const MAX_LINE: usize = 256;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Profile {
+    Csv {
+        bytes: u64,
+        records: u64,
+        max_fields: u64,
+        delimiter: char,
+    },
+    Mail {
+        bytes: u64,
+        leaf_parts: u64,
+        decoded_bytes: u64,
+        attachments: u64,
+        attachment_bytes: u64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Accepted(String),
+    Pending(String),
+    Completed(String, Profile),
+    Cancelled(String),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    pub csv: bool,
+    pub mail: bool,
+    pub monitor: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Application {
+    pub name: String,
+    pub available_slots: u64,
+    pub available_memory_mib: u64,
+    pub session_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub available_slots: u64,
+    pub available_memory_mib: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub cancelled: u64,
+    pub timed_out: u64,
+    pub applications: Vec<Application>,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Protocol,
+    InvalidInput,
+    Rejected(Rejection),
+    Deadline,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    Auth,
+    Unsupported,
+    Busy,
+    Input,
+    Shutdown,
+    Deadline,
+    Other,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Do not echo wire contents, credential paths, or raw service messages.
+        match self {
+            Self::Io(_) => f.write_str("Chronos transport unavailable"),
+            Self::Protocol => f.write_str("invalid Chronos protocol response"),
+            Self::InvalidInput => f.write_str("invalid Chronos client input"),
+            Self::Rejected(reason) => write!(f, "Chronos rejected request: {reason:?}"),
+            Self::Deadline => f.write_str("Chronos client deadline"),
+            Self::Cancelled => f.write_str("Chronos client cancelled"),
+        }
+    }
+}
+impl std::error::Error for Error {}
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{BackgroundJob, Client, Job};
