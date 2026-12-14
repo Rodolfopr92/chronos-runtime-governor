@@ -106,8 +106,9 @@ impl CraftHost {
         application_id: &str,
         quota: WorkspaceLimits,
         installed_worker: &Path,
+        cgroup_parent: &Path,
     ) -> ChronosResult<Self> {
-        let worker = IsolatedCraft::sandboxed(installed_worker)?;
+        let worker = IsolatedCraft::sandboxed(installed_worker, cgroup_parent)?;
         Self::with_worker(runtime, authority, application_id, quota, worker)
     }
 
