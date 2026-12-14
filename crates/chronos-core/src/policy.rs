@@ -66,12 +66,14 @@ impl ResourceProfile {
             || self.cpu_millicores == 0
             || self.cpu_millicores > 64_000
             || self.cpu_time_ms == 0
+            || self.cpu_time_ms > 19_200_000
             || self.wall_time_ms == 0
             || self.wall_time_ms > 300_000
             || self.max_tasks == 0
             || self.max_tasks > 1024
             || self.max_input_bytes == 0
             || self.max_output_bytes == 0
+            || self.max_output_bytes == u64::MAX
         {
             return Err(ChronosError::WorkloadFailed(
                 "invalid offline resource profile".into(),
