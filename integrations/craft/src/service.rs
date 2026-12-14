@@ -6,10 +6,12 @@ use chronos_core::{Governor, WorkspaceLimits, WorkspaceRuntime};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
@@ -17,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_SESSIONS: usize = 8;
 const MAX_HEADER: usize = 256;
+const MAX_CONTROLS: usize = 64;
 const IO_TIMEOUT: Duration = Duration::from_millis(100);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
@@ -24,6 +27,26 @@ const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
 struct Client {
     secret: String,
     host: CraftHost,
+    csv: bool,
+    mail: bool,
+    active: AtomicBool,
+}
+
+struct SessionLease<'a>(&'a AtomicBool);
+impl Drop for SessionLease<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+struct Discovery {
+    path: PathBuf,
+    _lock: File,
+}
+impl Drop for Discovery {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 pub struct LocalService {
@@ -32,10 +55,62 @@ pub struct LocalService {
     clients: Arc<HashMap<String, Client>>,
     governor: Governor,
     runtime: Handle,
+    uid: u32,
+    _discovery: Discovery,
 }
 
 fn other(message: &str) -> io::Error {
     io::Error::other(message.to_owned())
+}
+
+// SAFETY: geteuid takes no arguments and has no memory preconditions.
+fn effective_uid() -> u32 {
+    unsafe { libc::geteuid() }
+}
+
+fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: stream keeps the fd live; cred and size are initialized,
+    // writable objects of the exact sizes required by SO_PEERCRED.
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut size,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if size as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(other("invalid peer credentials"));
+    }
+    Ok(cred.uid)
+}
+
+fn private_parent(parent: &Path, uid: u32) -> io::Result<PathBuf> {
+    let meta = std::fs::symlink_metadata(parent)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(other("runtime parent must be an owned private directory"));
+    }
+    parent.canonicalize()
+}
+
+fn application_policy(spec: &str) -> io::Result<(&str, bool, bool)> {
+    let (name, scope) = spec.split_once(':').unwrap_or((spec, "csv,mail"));
+    match scope {
+        "csv" => Ok((name, true, false)),
+        "mail" => Ok((name, false, true)),
+        "csv,mail" | "mail,csv" => Ok((name, true, true)),
+        _ => Err(other("invalid application operation scope")),
+    }
 }
 
 impl LocalService {
@@ -51,15 +126,36 @@ impl LocalService {
         if applications.is_empty() || applications.len() > 32 {
             return Err(other("invalid application count"));
         }
+        let uid = effective_uid();
+        let parent = private_parent(parent, uid)?;
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(parent.join("authority.lock"))?;
+        lock.try_lock()
+            .map_err(|_| other("authority already running"))?;
+        let discovery = Discovery {
+            path: parent.join("current"),
+            _lock: lock,
+        };
+        match std::fs::remove_file(&discovery.path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
         let directory = tempfile::Builder::new()
             .prefix("chronos-")
-            .tempdir_in(parent)?;
+            .tempdir_in(&parent)?;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let governor = Governor::default();
         let authority = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default())
             .map_err(|_| other("workspace unavailable"))?;
         let mut clients = HashMap::new();
-        for name in applications {
+        for spec in applications {
+            let (name, csv, mail) = application_policy(spec)?;
             if clients.contains_key(name) {
                 return Err(other("duplicate application"));
             }
@@ -84,18 +180,38 @@ impl LocalService {
                 .mode(0o600)
                 .open(directory.path().join(format!("{name}.token")))?;
             credential.write_all(secret.as_bytes())?;
-            clients.insert(name.clone(), Client { secret, host });
+            clients.insert(
+                name.to_owned(),
+                Client {
+                    secret,
+                    host,
+                    csv,
+                    mail,
+                    active: AtomicBool::new(false),
+                },
+            );
         }
         let socket = directory.path().join("service.sock");
         let listener = UnixListener::bind(&socket)?;
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
+        // Publish discovery only after all credentials and the socket exist.
+        let mut current = tempfile::NamedTempFile::new_in(&parent)?;
+        let name = directory
+            .path()
+            .file_name()
+            .ok_or_else(|| other("missing session directory"))?;
+        current.write_all(name.as_encoded_bytes())?;
+        current.write_all(b"\n")?;
+        current.persist(&discovery.path)?;
         Ok(Self {
             listener,
             directory,
             clients: Arc::new(clients),
             governor,
             runtime,
+            uid,
+            _discovery: discovery,
         })
     }
 
@@ -118,11 +234,12 @@ impl LocalService {
                         let _ = stream.write_all(b"ERR busy\n");
                         continue;
                     }
+                    let uid = self.uid;
                     let clients = self.clients.clone();
                     let runtime = self.runtime.clone();
                     let stop = stop.clone();
                     match thread::Builder::new().spawn(move || {
-                        let _ = session(stream, &clients, &runtime, &stop);
+                        let _ = session(stream, &clients, &runtime, &stop, uid);
                     }) {
                         Ok(handle) => sessions.push(handle),
                         Err(error) => break Err(error),
@@ -205,11 +322,18 @@ fn session(
     clients: &HashMap<String, Client>,
     runtime: &Handle,
     stop: &CancellationToken,
+    uid: u32,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    if peer_uid(&stream)? != uid {
+        return stream.write_all(b"ERR auth\n");
+    }
     let deadline = Instant::now() + UPLOAD_TIMEOUT;
-    let line = header(&mut stream, deadline, stop)?;
+    let line = match header(&mut stream, deadline, stop) {
+        Ok(line) => line,
+        Err(_) => return stream.write_all(b"ERR header\n"),
+    };
     let words: Vec<_> = line.split_ascii_whitespace().collect();
     if words.len() != 5 || words[0] != "CHRONOS/1" {
         return stream.write_all(b"ERR protocol\n");
@@ -221,24 +345,35 @@ fn session(
         return stream.write_all(b"ERR auth\n");
     }
     let operation = match words[3] {
-        "csv" => Operation::ProfileCsv,
-        "mail" => Operation::ProfileMail,
+        "csv" if client.csv => Operation::ProfileCsv,
+        "mail" if client.mail => Operation::ProfileMail,
         _ => return stream.write_all(b"ERR operation\n"),
     };
+    if !words[4].bytes().all(|b| b.is_ascii_digit()) {
+        return stream.write_all(b"ERR size\n");
+    }
     let Ok(mut remaining) = words[4].parse::<usize>() else {
         return stream.write_all(b"ERR size\n");
     };
     if remaining > MAX_BYTES {
         return stream.write_all(b"ERR size\n");
     }
+    if client
+        .active
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return stream.write_all(b"ERR application-busy\n");
+    }
+    let _lease = SessionLease(&client.active);
     let mut file = tempfile::tempfile()?;
     let mut buffer = [0u8; 16384];
     while remaining != 0 {
         let limit = remaining.min(buffer.len());
-        let count = read_until(&mut stream, &mut buffer[..limit], deadline, stop)?;
-        if count == 0 {
-            return Err(other("incomplete upload"));
-        }
+        let count = match read_until(&mut stream, &mut buffer[..limit], deadline, stop) {
+            Ok(count) if count != 0 => count,
+            _ => return stream.write_all(b"ERR upload\n"),
+        };
         file.write_all(&buffer[..count])?;
         remaining -= count;
     }
@@ -259,6 +394,7 @@ fn session(
         let _ = send.send(job.wait().await);
     });
     let deadline = Instant::now() + SESSION_TIMEOUT;
+    let mut controls = 0;
     loop {
         if stop.is_cancelled() || Instant::now() >= deadline {
             return stream.write_all(b"ERR deadline\n");
@@ -292,8 +428,13 @@ fn session(
         let mut command = [0u8];
         match stream.read(&mut command) {
             Ok(0) => return Ok(()),
-            Ok(_) if command[0] == b'C' => cancel.cancel(),
+            Ok(_) if controls >= MAX_CONTROLS => return stream.write_all(b"ERR control-limit\n"),
+            Ok(_) if command[0] == b'C' => {
+                controls += 1;
+                cancel.cancel();
+            }
             Ok(_) if command[0] == b'S' => {
+                controls += 1;
                 stream.write_all(format!("PENDING {id}\n").as_bytes())?;
             }
             Ok(_) => return stream.write_all(b"ERR control\n"),
