@@ -78,7 +78,38 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     assert!(!duplicate.status.success());
     assert!(parent.path().join("current").exists());
 
+    // V2 checks credentials, scope and per-app upload leases before body.
+    // Do not send a body on rejection. Existing v1 clients below still work.
+    let v2 = |app: &str, token: &str, op: &str, size: usize| {
+        let mut stream = UnixStream::connect(directory.join("service.sock")).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        writeln!(stream, "CHRONOS/2 {app} {token} {op} {size}").unwrap();
+        BufReader::new(stream)
+    };
+    let mut wrong = v2("gridcraft", &mail, "csv", 8 * 1024 * 1024);
+    assert_eq!(line(&mut wrong), "ERR auth\n");
+    let mut wrong = v2("gridcraft", &grid, "mail", 8 * 1024 * 1024);
+    assert_eq!(line(&mut wrong), "ERR operation\n");
+    let mut held = v2("gridcraft", &grid, "csv", 8 * 1024 * 1024);
+    assert_eq!(line(&mut held), "READY\n");
+    let mut busy = v2("gridcraft", &grid, "csv", 8 * 1024 * 1024);
+    assert_eq!(line(&mut busy), "ERR application-busy\n");
+    // SDK receives structured backpressure without sending the large body.
     let grid_sdk = chronos_client::Client::discover(parent.path(), "gridcraft").unwrap();
+    let large = tempfile::tempfile().unwrap();
+    large.set_len(8 * 1024 * 1024).unwrap();
+    assert!(matches!(
+        grid_sdk.submit(chronos_client::Operation::Csv, large),
+        Err(chronos_client::Error::Rejected(
+            chronos_client::Rejection::Busy
+        ))
+    ));
+    held.get_mut().shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(line(&mut held), "ERR upload\n");
+    drop(held);
+
     let caps = grid_sdk.capabilities().unwrap();
     assert!(caps.csv && !caps.mail && !caps.monitor);
     assert!(matches!(
