@@ -1,0 +1,19 @@
+[package]
+name = "chronos-craft"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "LicenseRef-Portfolio-Showcase"
+
+# Keep the Craft toolchain and git dependency out of the desktop workspace.
+[workspace]
+resolver = "3"
+
+[dependencies]
+chronos-core = { path = "../../crates/chronos-core" }
+craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc8cb167a6b024d67cffa137b997604c3" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+tempfile = "3"
