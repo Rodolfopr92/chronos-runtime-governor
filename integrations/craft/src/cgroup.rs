@@ -176,8 +176,15 @@ mod tests {
         assert_eq!(ready.trim(), "ready");
         let members = fs::read_to_string(path.join("cgroup.procs")).unwrap();
         assert!(members.lines().count() >= 2);
+        assert!(group.cpu_usage_usec().is_ok());
+        assert!(recover_empty_groups(&parent).is_err());
         drop(group);
         assert!(!child.wait().unwrap().success());
         assert!(!path.exists());
+        let stale = Group::create(&parent).unwrap();
+        let stale_path = stale.path().to_owned();
+        recover_empty_groups(&parent).unwrap();
+        assert!(!stale_path.exists());
+        drop(stale);
     }
 }
