@@ -352,7 +352,8 @@ impl Admission {
                 if state.queue.front().is_some_and(|w| w.id == id) {
                     if let Ok(reservation) = self.take_locked(&mut state, client, memory as usize) {
                         state.queue.pop_front();
-                        let waited = queued_at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+                        let waited =
+                            queued_at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
                         state.stats.max_wait_usec = state.stats.max_wait_usec.max(waited);
                         waiter.armed = false;
                         self.notify();
