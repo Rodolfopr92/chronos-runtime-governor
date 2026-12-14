@@ -22,6 +22,9 @@ async fn main() -> Result<(), ChronosError> {
     let result = job.wait().await?;
     println!("job {}: {} indexed lines", result.job_id, result.output);
     println!("workspace capacity: {:?}", runtime.capacity());
-    println!("completed jobs: {}", governor.snapshot().await.total_completed);
+    println!(
+        "completed jobs: {}",
+        governor.snapshot().await.total_completed
+    );
     Ok(())
 }
