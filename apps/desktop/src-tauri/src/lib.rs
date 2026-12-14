@@ -71,22 +71,23 @@ async fn system_snapshot(state: State<'_, AppState>) -> Result<SystemSnapshot, S
 
 #[tauri::command]
 async fn health_snapshot(state: State<'_, AppState>) -> Result<HealthSnapshot, String> {
-    let permit = state.reserve_health()?;
-    let service = state.health.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _permit = permit;
-        service.cached_snapshot(Duration::from_secs(25))
-    })
+    run_storage(
+        &state,
+        "Inspect storage health",
+        WorkloadClass::Ingest,
+        |health| health.cached_snapshot(Duration::from_secs(25)),
+    )
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn record_health_snapshot(state: State<'_, AppState>) -> Result<HealthSnapshot, String> {
-    run_maintenance(&state, "Record health snapshot", |health| {
-        health.record_snapshot()
-    })
+    run_storage(
+        &state,
+        "Record health snapshot",
+        WorkloadClass::Heavy,
+        |health| health.record_snapshot(),
+    )
     .await
 }
 
@@ -123,14 +124,19 @@ async fn database_benchmark(
 
 // A single outstanding storage command, including any time spent in the
 // governor queue. The blocking worker owns the gate even if IPC is dropped.
-async fn run_maintenance<T, F>(state: &AppState, label: &str, work: F) -> Result<T, String>
+async fn run_storage<T, F>(
+    state: &AppState,
+    label: &str,
+    class: WorkloadClass,
+    work: F,
+) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce(HealthService) -> ChronosResult<T> + Send + 'static,
 {
     let permit = state.reserve_health()?;
     let health = state.health.clone();
-    let request = WorkloadRequest::demo(label, WorkloadClass::Heavy, 0);
+    let request = WorkloadRequest::demo(label, class, 0);
     let result = state
         .governor
         .submit_blocking(request, move |token| {
@@ -151,12 +157,18 @@ where
 
 #[tauri::command]
 async fn optimize_database(state: State<'_, AppState>) -> Result<(), String> {
-    run_maintenance(&state, "Optimize database", |health| health.optimize()).await
+    run_storage(&state, "Optimize database", WorkloadClass::Heavy, |health| {
+        health.optimize()
+    })
+    .await
 }
 
 #[tauri::command]
 async fn checkpoint_wal(state: State<'_, AppState>) -> Result<(), String> {
-    run_maintenance(&state, "Checkpoint WAL", |health| health.checkpoint_wal()).await
+    run_storage(&state, "Checkpoint WAL", WorkloadClass::Heavy, |health| {
+        health.checkpoint_wal()
+    })
+    .await
 }
 
 fn bridge_events(app: tauri::AppHandle, governor: Governor) {
