@@ -5,6 +5,9 @@ use chronos_core::governor::CooperativeJob;
 use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
 use std::fs::File;
 use std::io::Read;
+use tokio_util::sync::CancellationToken;
+
+pub mod mime;
 
 const MIB: usize = 1024 * 1024;
 const MAX_BYTES: usize = 8 * MIB;
@@ -24,6 +27,37 @@ fn failed(message: &str) -> ChronosError {
     ChronosError::WorkloadFailed(message.into())
 }
 
+fn check_file(file: &File) -> ChronosResult<()> {
+    let meta = file
+        .metadata()
+        .map_err(|_| failed("cannot inspect input file"))?;
+    if !meta.is_file() || meta.len() > MAX_BYTES as u64 {
+        return Err(failed("input is not a bounded regular file"));
+    }
+    Ok(())
+}
+
+fn read_bounded(file: &mut File, token: &CancellationToken) -> ChronosResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut buf = [0_u8; 16 * 1024];
+    loop {
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
+        let n = file
+            .read(&mut buf)
+            .map_err(|_| failed("cannot read input"))?;
+        if n == 0 {
+            break;
+        }
+        if n > MAX_BYTES - bytes.len() {
+            return Err(failed("input exceeds byte limit"));
+        }
+        bytes.extend_from_slice(&buf[..n]);
+    }
+    Ok(bytes)
+}
+
 /// The caller must authorize and open the regular file first. No paths, shell
 /// commands or arbitrary parser options cross this adapter's boundary.
 /// Input and per-record limits are hard logical caps. The reservation is an
@@ -32,32 +66,11 @@ pub fn submit_csv_profile(
     runtime: &WorkspaceRuntime,
     mut file: File,
 ) -> ChronosResult<CooperativeJob<CsvProfile>> {
-    let meta = file
-        .metadata()
-        .map_err(|_| failed("cannot inspect input file"))?;
-    if !meta.is_file() || meta.len() > MAX_BYTES as u64 {
-        return Err(failed("CSV input is not a bounded regular file"));
-    }
+    check_file(&file)?;
     // Reserve against the maximum, not initial metadata: a file may grow.
     // Allow for input, decoded data, per-field allocations and parser scratch.
     runtime.submit_blocking(WorkspaceOperation::Indexing, 48, move |token| {
-        let mut bytes = Vec::new();
-        let mut buf = [0_u8; 16 * 1024];
-        loop {
-            if token.is_cancelled() {
-                return Err(ChronosError::Cancelled);
-            }
-            let n = file
-                .read(&mut buf)
-                .map_err(|_| failed("cannot read CSV input"))?;
-            if n == 0 {
-                break;
-            }
-            if n > MAX_BYTES - bytes.len() {
-                return Err(failed("CSV input exceeds byte limit"));
-            }
-            bytes.extend_from_slice(&buf[..n]);
-        }
+        let bytes = read_bounded(&mut file, &token)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| failed("CSV must be UTF-8"))?;
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let delimiter = char::from(craft_csv::sniff_csv_delimiter(text, '"'));
