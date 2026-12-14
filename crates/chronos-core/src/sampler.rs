@@ -36,6 +36,15 @@ pub struct SystemSampler {
 
 impl SystemSampler {
     pub fn start(period: Duration, retained_samples: usize) -> Self {
+        Self::start_on(&tokio::runtime::Handle::current(), period, retained_samples)
+    }
+
+    /// Start from a synchronous host setup hook using its existing runtime.
+    pub fn start_on(
+        runtime: &tokio::runtime::Handle,
+        period: Duration,
+        retained_samples: usize,
+    ) -> Self {
         let period = period.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
         let retained_samples = retained_samples.min(10_000);
         let token = CancellationToken::new();
@@ -43,7 +52,7 @@ impl SystemSampler {
         let history = Arc::new(RwLock::new(VecDeque::new()));
         let worker_history = history.clone();
         let stop = token.clone();
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             // Reuse CPU and process delta history instead of rescanning the host.
             let mut system = System::new();
             let pid = Pid::from_u32(std::process::id());
@@ -163,6 +172,18 @@ fn snapshot_of(system: &System, pid: Pid) -> SystemSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_runtime_supports_synchronous_host_setup() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let sampler = SystemSampler::start_on(runtime.handle(), Duration::from_secs(60), 1);
+        let sample = runtime.block_on(sampler.latest()).unwrap();
+        assert!(sample.total_ram_bytes > 0);
+        sampler.stop();
+    }
 
     #[tokio::test]
     async fn sample_is_plausible_and_initial_reads_share_it() {
