@@ -9,12 +9,15 @@ pub mod error;
 pub mod governor;
 pub mod health;
 pub mod sampler;
+pub mod workspace;
 
 pub use config::{GovernorConfig, PoolPolicy};
 pub use error::{ChronosError, ChronosResult};
 pub use governor::{
-    Governor, GovernorEvent, GovernorSnapshot, JobSnapshot, JobState, PoolSnapshot, TrackedOutput,
-    WorkloadClass, WorkloadRequest,
+    CooperativeJob, Governor, GovernorEvent, GovernorSnapshot, JobSnapshot, JobState, PoolSnapshot,
+    TrackedOutput, WorkloadClass, WorkloadRequest,
 };
 pub use health::{BenchmarkResult, DatabaseHealth, HealthService, HealthSnapshot, VaultHealth};
 pub use sampler::{SystemSampler, SystemSnapshot};
+
+pub use workspace::{WorkspaceCapacity, WorkspaceLimits, WorkspaceOperation, WorkspaceRuntime};
