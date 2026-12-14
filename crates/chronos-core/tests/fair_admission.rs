@@ -25,20 +25,38 @@ async fn fifo_prevents_bypass_and_reclaims_actual_worker_reservations() {
     let a = root.client("a", LIMITS).unwrap();
     let b = root.client("b", LIMITS).unwrap();
     let (release, held) = tokio::sync::oneshot::channel();
-    let first = root.submit(WorkspaceOperation::Indexing, 100, |_| async {
-        held.await.unwrap();
-        Ok(())
-    }).unwrap();
+    let first = root
+        .submit(WorkspaceOperation::Indexing, 100, |_| async {
+            held.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
     let aa = a.clone();
     let queued_a = tokio::spawn(async move {
-        aa.submit_blocking_fair(WorkspaceOperation::Indexing, 100, WAIT, &CancellationToken::new(), |_| Ok("a")).await
+        aa.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            100,
+            WAIT,
+            &CancellationToken::new(),
+            |_| Ok("a"),
+        )
+        .await
     });
     waiting(&root, 1).await;
     let queued_b = tokio::spawn(async move {
-        b.submit_blocking_fair(WorkspaceOperation::Indexing, 20, WAIT, &CancellationToken::new(), |_| Ok("b")).await
+        b.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            20,
+            WAIT,
+            &CancellationToken::new(),
+            |_| Ok("b"),
+        )
+        .await
     });
     waiting(&root, 2).await;
-    assert!(a.submit_blocking(WorkspaceOperation::Indexing, 1, |_| Ok(())).is_err());
+    assert!(a
+        .submit_blocking(WorkspaceOperation::Indexing, 1, |_| Ok(()))
+        .is_err());
     assert_eq!(root.capacity().available_slots, 1);
     release.send(()).unwrap();
     first.wait().await.unwrap();
@@ -56,13 +74,22 @@ async fn abort_timeout_and_shutdown_remove_tickets() {
     let root = WorkspaceRuntime::new(governor.clone(), LIMITS).unwrap();
     let a = root.client("a", LIMITS).unwrap();
     let b = root.client("b", LIMITS).unwrap();
-    let first = root.submit(WorkspaceOperation::Indexing, 100, |token| async move {
-        token.cancelled().await;
-        Err::<(), _>(ChronosError::Cancelled)
-    }).unwrap();
+    let first = root
+        .submit(WorkspaceOperation::Indexing, 100, |token| async move {
+            token.cancelled().await;
+            Err::<(), _>(ChronosError::Cancelled)
+        })
+        .unwrap();
     let aa = a.clone();
     let abandoned = tokio::spawn(async move {
-        aa.submit_blocking_fair(WorkspaceOperation::Indexing, 10, WAIT, &CancellationToken::new(), |_| Ok(())).await
+        aa.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            10,
+            WAIT,
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )
+        .await
     });
     waiting(&root, 1).await;
     abandoned.abort();
@@ -70,16 +97,33 @@ async fn abort_timeout_and_shutdown_remove_tickets() {
     waiting(&root, 0).await;
     assert_eq!(root.admission_snapshot().abandoned, 1);
     assert!(matches!(
-        a.submit_blocking_fair(WorkspaceOperation::Indexing, 10, Duration::from_millis(10), &CancellationToken::new(), |_| Ok(())).await,
+        a.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            10,
+            Duration::from_millis(10),
+            &CancellationToken::new(),
+            |_| Ok(())
+        )
+        .await,
         Err(ChronosError::QueueTimeout { .. })
     ));
     assert_eq!(root.admission_snapshot().timed_out, 1);
     let pending = tokio::spawn(async move {
-        b.submit_blocking_fair(WorkspaceOperation::Indexing, 10, WAIT, &CancellationToken::new(), |_| Ok(())).await
+        b.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            10,
+            WAIT,
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )
+        .await
     });
     waiting(&root, 1).await;
     governor.begin_shutdown();
-    assert!(matches!(pending.await.unwrap(), Err(ChronosError::Cancelled)));
+    assert!(matches!(
+        pending.await.unwrap(),
+        Err(ChronosError::Cancelled)
+    ));
     assert!(first.wait().await.is_err());
     assert!(governor.shutdown(WAIT).await);
     assert_eq!(root.admission_snapshot().waiting, 0);
