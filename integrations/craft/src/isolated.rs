@@ -1,0 +1,175 @@
+//! Linux-only, resource-limited subprocess adapter for the trusted Craft worker.
+//! No shell, user-selected executable, network sandbox or descendant guarantee.
+use crate::{check_file, failed, mime::MailProfile, CsvProfile, MAX_BYTES};
+use chronos_core::governor::CooperativeJob;
+use chronos_core::{ChronosError, ChronosResult, WorkspaceOperation, WorkspaceRuntime};
+use std::fs::File;
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+const MAX_OUTPUT: u64 = 1024;
+const ADDRESS_SPACE: u64 = 128 * 1024 * 1024;
+const CPU_SECONDS: u64 = 5;
+const WALL_TIME: Duration = Duration::from_secs(10);
+
+/// Construct only from a trusted installation path, never from remote input.
+/// The worker must not create descendants; this is not a security sandbox.
+#[derive(Clone)]
+pub struct IsolatedCraft {
+    executable: PathBuf,
+}
+
+impl IsolatedCraft {
+    pub fn new(executable: &Path) -> ChronosResult<Self> {
+        if !executable.is_absolute() {
+            return Err(failed("worker path must be absolute"));
+        }
+        let executable = executable.canonicalize().map_err(|_| failed("worker unavailable"))?;
+        if !executable.is_file() || !Path::new("/usr/bin/prlimit").is_file() {
+            return Err(failed("worker or Linux prlimit unavailable"));
+        }
+        Ok(Self { executable })
+    }
+
+    pub fn csv(
+        &self,
+        runtime: &WorkspaceRuntime,
+        file: File,
+    ) -> ChronosResult<CooperativeJob<CsvProfile>> {
+        check_file(&file)?;
+        let worker = self.clone();
+        runtime.submit_blocking(WorkspaceOperation::Indexing, 144, move |token| {
+            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME)?;
+            let v = numbers(&response, "csv", 4)?;
+            let delimiter = u32::try_from(v[3]).ok().and_then(char::from_u32)
+                .ok_or_else(|| failed("invalid worker delimiter"))?;
+            if v[0] > MAX_BYTES || v[1] > 100_000 || v[2] > 256 {
+                return Err(failed("invalid worker CSV counts"));
+            }
+            Ok(CsvProfile { bytes: v[0], records: v[1], max_fields: v[2], delimiter })
+        })
+    }
+
+    pub fn mail(
+        &self,
+        runtime: &WorkspaceRuntime,
+        file: File,
+    ) -> ChronosResult<CooperativeJob<MailProfile>> {
+        check_file(&file)?;
+        let worker = self.clone();
+        runtime.submit_blocking(WorkspaceOperation::AttachmentProcessing, 144, move |token| {
+            let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME)?;
+            let v = numbers(&response, "mail", 5)?;
+            if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2] {
+                return Err(failed("invalid worker mail counts"));
+            }
+            Ok(MailProfile {
+                input_bytes: v[0], leaf_parts: v[1], decoded_bytes: v[2],
+                attachment_candidates: v[3], attachment_bytes: v[4],
+            })
+        })
+    }
+}
+
+fn numbers(response: &str, mode: &str, count: usize) -> ChronosResult<Vec<usize>> {
+    let mut words = response.split_whitespace();
+    if words.next() != Some(mode) {
+        return Err(failed("invalid worker response"));
+    }
+    let values = words.map(|word| word.parse::<usize>().map_err(|_| failed("invalid worker number")))
+        .collect::<ChronosResult<Vec<_>>>()?;
+    if values.len() != count {
+        return Err(failed("invalid worker response length"));
+    }
+    Ok(values)
+}
+
+// On every error or unwind, kill and reap the single trusted child.
+struct Reap(Option<Child>);
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn run_worker(
+    executable: &Path,
+    mode: &str,
+    mut file: File,
+    token: &CancellationToken,
+    wall_time: Duration,
+) -> ChronosResult<String> {
+    if token.is_cancelled() {
+        return Err(ChronosError::Cancelled);
+    }
+    check_file(&file)?;
+    if file.stream_position().map_err(|_| failed("cannot inspect input position"))? != 0 {
+        return Err(failed("worker input must start at byte zero"));
+    }
+    let mut output = tempfile::tempfile().map_err(|_| failed("cannot create anonymous output"))?;
+    let stdout = output.try_clone().map_err(|_| failed("cannot duplicate output"))?;
+    let child = Command::new("/usr/bin/prlimit")
+        .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
+        .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
+        .arg(format!("--fsize={MAX_OUTPUT}:{MAX_OUTPUT}"))
+        .args(["--core=0:0", "--nofile=32:32", "--"])
+        .arg(executable)
+        .arg(mode)
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::from(file))
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| failed("cannot launch limited worker"))?;
+    let mut child = Reap(Some(child));
+    let start = Instant::now();
+    loop {
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
+        if start.elapsed() >= wall_time {
+            return Err(failed("worker wall deadline exceeded"));
+        }
+        if let Some(status) = child.0.as_mut().unwrap().try_wait().map_err(|_| failed("worker wait failed"))? {
+            child.0.take();
+            if !status.success() {
+                return Err(failed("limited worker failed"));
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    output.rewind().map_err(|_| failed("cannot rewind worker output"))?;
+    let mut response = String::new();
+    output.take(MAX_OUTPUT + 1).read_to_string(&mut response).map_err(|_| failed("invalid worker output"))?;
+    if response.len() as u64 > MAX_OUTPUT {
+        return Err(failed("worker output too large"));
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deadline_kills_and_reaps_trusted_single_child() {
+        let result = run_worker(Path::new("/usr/bin/sleep"), "5", tempfile::tempfile().unwrap(),
+            &CancellationToken::new(), Duration::from_millis(30));
+        assert!(matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline")));
+    }
+
+    #[test]
+    fn output_limit_rejects_unbounded_writer() {
+        let result = run_worker(Path::new("/usr/bin/yes"), "x", tempfile::tempfile().unwrap(),
+            &CancellationToken::new(), Duration::from_secs(2));
+        assert!(result.is_err());
+    }
+}
