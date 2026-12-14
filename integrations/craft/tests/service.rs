@@ -34,10 +34,12 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     // The ordinary test suite remains usable on Linux without user namespaces.
     // CI explicitly runs this test with --ignored and requires the sandbox.
     let parent = tempfile::tempdir().unwrap();
+    let cgroup_parent = std::env::var_os("CHRONOS_CGROUP_PARENT").expect("delegated cgroup required");
     let mut daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_chronos-craft-service"))
             .arg(parent.path())
             .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
+            .arg(&cgroup_parent)
             .args(["gridcraft", "mailcraft"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -91,4 +93,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!directory.exists());
+    assert!(std::fs::read_dir(cgroup_parent).unwrap().all(|entry| {
+        !entry.unwrap().file_name().to_string_lossy().starts_with("chronos-")
+    }));
 }
