@@ -1,0 +1,4 @@
+name,amount,note
+Ada,120.50,"first line
+second line"
+Grace,50.00,"quoted ""note"""
