@@ -17,7 +17,7 @@ use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 
 const MAX_SESSIONS: usize = 8;
-const MAX_HEADER: usize = 256;
+const MAX_HEADER: usize = chronos_client::MAX_LINE;
 const MAX_CONTROLS: usize = 64;
 const IO_TIMEOUT: Duration = Duration::from_millis(100);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -508,9 +508,24 @@ fn session(
                 drop(lease);
                 return stream.write_all(format!("CANCELLED {id}\n").as_bytes());
             }
-            Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            Ok(Err(error)) => {
                 drop(lease);
-                return stream.write_all(format!("FAILED {id}\n").as_bytes());
+                if version == 1 {
+                    return writeln!(stream, "FAILED {id}");
+                }
+                let code = match error {
+                    chronos_core::ChronosError::QueueTimeout { .. } => "queue-timeout",
+                    chronos_core::ChronosError::WorkloadFailed(_) => "execution",
+                    _ => "internal",
+                };
+                return writeln!(stream, "FAILED {id} {code}");
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                drop(lease);
+                if version == 1 {
+                    return writeln!(stream, "FAILED {id}");
+                }
+                return stream.write_all(b"ERR outcome-unknown\n");
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
