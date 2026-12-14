@@ -1,5 +1,5 @@
 //! Linux-only, resource-limited subprocess adapter for the trusted Craft worker.
-//! No shell, user-selected executable, network sandbox or descendant guarantee.
+//! Trusted mode uses rlimits; strict mode requires namespaces and cgroup v2.
 use crate::cgroup::{Group, validate_parent};
 use crate::{CsvProfile, MAX_BYTES, check_file, failed, mime::MailProfile};
 use chronos_core::governor::CooperativeJob;
@@ -224,6 +224,12 @@ fn run_worker(
     loop {
         if token.is_cancelled() {
             return Err(ChronosError::Cancelled);
+        }
+        if let Some(group) = &group
+            && group.cpu_usage_usec().map_err(|_| failed("worker CPU accounting unavailable"))?
+                >= CPU_SECONDS * 1_000_000
+        {
+            return Err(failed("worker group CPU budget exceeded"));
         }
         if start.elapsed() >= wall_time {
             return Err(failed("worker wall deadline exceeded"));
