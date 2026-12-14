@@ -104,6 +104,8 @@ pub struct ResourceObservation {
     pub io_write_bytes: Option<u64>,
     pub oom_kills: Option<u64>,
     pub cpu_throttled_usec: Option<u64>,
+    pub cpu_pressure_some_usec: Option<u64>,
+    pub memory_pressure_some_usec: Option<u64>,
     pub wall_usec: u64,
 }
 
