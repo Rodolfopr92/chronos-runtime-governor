@@ -21,6 +21,7 @@ const WALL_TIME: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 pub struct IsolatedCraft {
     executable: PathBuf,
+    sandbox: bool,
 }
 
 impl IsolatedCraft {
@@ -34,7 +35,21 @@ impl IsolatedCraft {
         if !executable.is_file() || !Path::new("/usr/bin/prlimit").is_file() {
             return Err(failed("worker or Linux prlimit unavailable"));
         }
-        Ok(Self { executable })
+        Ok(Self {
+            executable,
+            sandbox: false,
+        })
+    }
+
+    /// Explicitly require namespaces. A launch/setup failure is terminal;
+    /// never retry outside the sandbox.
+    pub fn sandboxed(executable: &Path) -> ChronosResult<Self> {
+        let mut worker = Self::new(executable)?;
+        if !Path::new("/usr/bin/bwrap").is_file() {
+            return Err(failed("bubblewrap unavailable"));
+        }
+        worker.sandbox = true;
+        Ok(worker)
     }
 
     pub fn csv(
@@ -45,7 +60,7 @@ impl IsolatedCraft {
         check_file(&file)?;
         let worker = self.clone();
         runtime.submit_blocking(WorkspaceOperation::Indexing, 144, move |token| {
-            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME)?;
+            let response = run_worker(&worker.executable, "csv", file, &token, WALL_TIME, worker.sandbox)?;
             let v = numbers(&response, "csv", 4)?;
             let delimiter = u32::try_from(v[3])
                 .ok()
@@ -74,7 +89,7 @@ impl IsolatedCraft {
             WorkspaceOperation::AttachmentProcessing,
             144,
             move |token| {
-                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME)?;
+                let response = run_worker(&worker.executable, "mail", file, &token, WALL_TIME, worker.sandbox)?;
                 let v = numbers(&response, "mail", 5)?;
                 if v[0] > MAX_BYTES || v[1] > 128 || v[2] > MAX_BYTES || v[3] > v[1] || v[4] > v[2]
                 {
@@ -126,6 +141,7 @@ fn run_worker(
     mut file: File,
     token: &CancellationToken,
     wall_time: Duration,
+    sandbox: bool,
 ) -> ChronosResult<String> {
     if token.is_cancelled() {
         return Err(ChronosError::Cancelled);
@@ -146,12 +162,30 @@ fn run_worker(
     let stdout = output
         .try_clone()
         .map_err(|_| failed("cannot duplicate output"))?;
-    let child = Command::new("/usr/bin/prlimit")
+    let mut command = if sandbox {
+        let mut cmd = Command::new("/usr/bin/bwrap");
+        cmd.args([
+            "--unshare-all", "--disable-userns", "--die-with-parent",
+            "--new-session", "--cap-drop", "ALL", "--clearenv",
+            "--ro-bind", "/usr/lib", "/usr/lib",
+            "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+            "--ro-bind-try", "/lib", "/lib",
+            "--ro-bind-try", "/lib64", "/lib64",
+            "--ro-bind", "/usr/bin/prlimit", "/limit",
+            "--proc", "/proc", "--dev", "/dev",
+            "--ro-bind",
+        ]);
+        cmd.arg(executable).args(["/worker", "--remount-ro", "/", "--chdir", "/", "--", "/limit"]);
+        cmd
+    } else {
+        Command::new("/usr/bin/prlimit")
+    };
+    let child = command
         .arg(format!("--as={ADDRESS_SPACE}:{ADDRESS_SPACE}"))
         .arg(format!("--cpu={CPU_SECONDS}:{CPU_SECONDS}"))
         .arg(format!("--fsize={MAX_OUTPUT}:{MAX_OUTPUT}"))
         .args(["--core=0:0", "--nofile=32:32", "--"])
-        .arg(executable)
+        .arg(if sandbox { Path::new("/worker") } else { executable })
         .arg(mode)
         .env_clear()
         .current_dir("/")
@@ -210,6 +244,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &CancellationToken::new(),
             Duration::from_millis(30),
+            false,
         );
         assert!(
             matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline"))
@@ -225,6 +260,7 @@ mod tests {
                 tempfile::tempfile().unwrap(),
                 &CancellationToken::new(),
                 Duration::from_secs(2),
+                false,
             )
             .unwrap();
             assert_eq!(
@@ -248,6 +284,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &token,
             Duration::from_secs(2),
+            false,
         );
         trigger.join().unwrap();
         assert!(matches!(result, Err(ChronosError::Cancelled)));
@@ -261,6 +298,7 @@ mod tests {
             tempfile::tempfile().unwrap(),
             &CancellationToken::new(),
             Duration::from_secs(2),
+            false,
         );
         assert!(result.is_err());
     }
