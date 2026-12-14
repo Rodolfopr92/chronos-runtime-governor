@@ -1,5 +1,5 @@
 use crate::{
-    Application, CancelRequest, Capabilities, Error, Event, Failure, Operation, Profile, Rejection,
+    AdmissionMetrics, Application, CancelRequest, Capabilities, Error, Event, Failure, Operation, Profile, Rejection,
     Snapshot, MAX_CSV_FIELDS, MAX_CSV_RECORDS, MAX_INPUT, MAX_LINE, MAX_MAIL_PARTS,
 };
 use std::fs::File;
@@ -346,6 +346,33 @@ impl Client {
                 session_active,
             });
         }
+    }
+
+    /// Optional read-only queue statistics. Older servers may reject this
+    /// additive v2 request; existing snapshot framing remains unchanged.
+    pub fn admission_metrics(&self) -> Result<AdmissionMetrics, Error> {
+        let mut wire = self.request("admission", 0)?;
+        let line = wire.line(Instant::now() + REQUEST)?;
+        if let Some(error) = rejection(&line) {
+            return Err(error);
+        }
+        let mut words = line.split_ascii_whitespace();
+        if words.next() != Some("ADMISSION") || words.next() != Some("2") {
+            return Err(Error::Protocol);
+        }
+        let metrics = AdmissionMetrics {
+            waiting: number(words.next())?,
+            admitted: number(words.next())?,
+            rejected: number(words.next())?,
+            timed_out: number(words.next())?,
+            abandoned: number(words.next())?,
+            peak_waiting: number(words.next())?,
+            max_wait_usec: number(words.next())?,
+        };
+        if words.next().is_some() {
+            return Err(Error::Protocol);
+        }
+        Ok(metrics)
     }
 
     /// Blocking upload and admission. Run on a worker, not on a UI frame.
