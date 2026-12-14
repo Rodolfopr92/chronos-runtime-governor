@@ -32,13 +32,17 @@ async fn fifo_prevents_bypass_and_reclaims_actual_worker_reservations() {
         })
         .unwrap();
     let aa = a.clone();
+    let (release_a, held_a) = std::sync::mpsc::channel();
     let queued_a = tokio::spawn(async move {
         aa.submit_blocking_fair(
             WorkspaceOperation::Indexing,
             100,
             WAIT,
             &CancellationToken::new(),
-            |_| Ok("a"),
+            move |_| {
+                held_a.recv_timeout(WAIT).unwrap();
+                Ok("a")
+            },
         )
         .await
     });
@@ -61,11 +65,16 @@ async fn fifo_prevents_bypass_and_reclaims_actual_worker_reservations() {
     release.send(()).unwrap();
     first.wait().await.unwrap();
     let a = queued_a.await.unwrap().unwrap();
-    let b = queued_b.await.unwrap().unwrap();
+    waiting(&root, 1).await;
+    assert!(!queued_b.is_finished());
+    assert_eq!(root.capacity().available_memory_mb, 0);
+    release_a.send(()).unwrap();
     assert_eq!(a.wait().await.unwrap().output, "a");
+    let b = queued_b.await.unwrap().unwrap();
     assert_eq!(b.wait().await.unwrap().output, "b");
     assert_eq!(root.capacity().available_memory_mb, 100);
     assert_eq!(root.admission_snapshot().admitted, 3);
+    assert_eq!(root.admission_snapshot().peak_waiting, 2);
 }
 
 #[tokio::test]
@@ -108,6 +117,21 @@ async fn abort_timeout_and_shutdown_remove_tickets() {
         Err(ChronosError::QueueTimeout { .. })
     ));
     assert_eq!(root.admission_snapshot().timed_out, 1);
+    let signal = CancellationToken::new();
+    let cancel = signal.clone();
+    let aa = a.clone();
+    let cancelled = tokio::spawn(async move {
+        aa.submit_blocking_fair(WorkspaceOperation::Indexing, 10, WAIT, &cancel, |_| Ok(()))
+            .await
+    });
+    waiting(&root, 1).await;
+    signal.cancel();
+    assert!(matches!(
+        cancelled.await.unwrap(),
+        Err(ChronosError::Cancelled)
+    ));
+    waiting(&root, 0).await;
+    assert_eq!(root.admission_snapshot().abandoned, 2);
     let pending = tokio::spawn(async move {
         b.submit_blocking_fair(
             WorkspaceOperation::Indexing,
