@@ -4,6 +4,7 @@ use chronos_core::{
     HealthService, HealthSnapshot, SystemSampler, SystemSnapshot, WorkloadClass, WorkloadRequest,
 };
 use serde::Serialize;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Emitter, Manager, State};
@@ -16,6 +17,7 @@ struct AppState {
     health: HealthService,
     sampler: SystemSampler,
     health_gate: Arc<Semaphore>,
+    exit_phase: Arc<AtomicU8>,
 }
 
 impl AppState {
@@ -189,6 +191,33 @@ fn bridge_events(app: tauri::AppHandle, governor: Governor) {
     });
 }
 
+// 0 = retryable, 1 = draining, 2 = approved to exit. Never block the UI
+// event loop waiting for a blocking worker. A timeout keeps admission closed.
+fn request_shutdown(app: &tauri::AppHandle, state: &AppState, code: i32) {
+    if state
+        .exit_phase
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    state.governor.begin_shutdown();
+    state.sampler.stop();
+    let state = state.clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if state.governor.shutdown(Duration::from_secs(5)).await {
+            state.exit_phase.store(2, Ordering::Release);
+            eprintln!("CHRONOS shutdown drained");
+            app.exit(code);
+        } else {
+            state.exit_phase.store(0, Ordering::Release);
+            eprintln!("CHRONOS shutdown incomplete; retry close after work stops");
+            let _ = app.emit("chronos://shutdown-incomplete", ());
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::new().build())
@@ -210,6 +239,7 @@ pub fn run() {
                 health,
                 sampler,
                 health_gate: Arc::new(Semaphore::new(1)),
+                exit_phase: Arc::new(AtomicU8::new(0)),
             });
             tracing::info!(started_at = %Utc::now(), "CHRONOS standalone showcase initialized");
             Ok(())
@@ -225,6 +255,28 @@ pub fn run() {
             optimize_database,
             checkpoint_wal,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running CHRONOS");
+        .build(tauri::generate_context!())
+        .expect("error while building CHRONOS")
+        .run(|app, event| {
+            let Some(state) = app.try_state::<AppState>() else {
+                return;
+            };
+            if state.exit_phase.load(Ordering::Acquire) == 2 {
+                return;
+            }
+            match event {
+                tauri::RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::CloseRequested { api, .. },
+                    ..
+                } => {
+                    api.prevent_close();
+                    request_shutdown(app, &state, 0);
+                }
+                tauri::RunEvent::ExitRequested { api, code, .. } => {
+                    api.prevent_exit();
+                    request_shutdown(app, &state, code.unwrap_or(0));
+                }
+                _ => {}
+            }
+        });
 }
