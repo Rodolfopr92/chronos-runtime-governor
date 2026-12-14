@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mail_and_csv_work_compete_for_the_same_reservations() {
+    async fn mail_and_indexing_work_compete_for_the_same_reservations() {
         let runtime = WorkspaceRuntime::new(
             Governor::default(),
             WorkspaceLimits {
