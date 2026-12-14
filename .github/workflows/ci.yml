@@ -86,12 +86,17 @@ jobs:
         run: |
           cargo test --locked --manifest-path integrations/craft/Cargo.toml --test service --no-run --message-format=json > /tmp/chronos-test.jsonl
           python3 -c 'import json; print(next(x["executable"] for x in map(json.loads, open("/tmp/chronos-test.jsonl")) if x.get("target",{}).get("name") == "service" and x.get("executable")))' > /tmp/chronos-test-path
+      - name: Compile cgroup kernel regression
+        run: |
+          cargo test --locked --manifest-path integrations/craft/Cargo.toml --lib --no-run --message-format=json > /tmp/chronos-lib.jsonl
+          python3 -c 'import json; print(next(x["executable"] for x in map(json.loads, open("/tmp/chronos-lib.jsonl")) if x.get("target",{}).get("name") == "chronos_craft" and x.get("executable")))' > /tmp/chronos-lib-path
       - name: Required sandbox and cgroup capability in delegated service
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
             --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
-            "$(cat /tmp/chronos-test-path)" --ignored --nocapture
+            /bin/bash -c '"$1" --ignored --nocapture && "$2" --ignored --nocapture kernel_policy_and_descendant_drain' _ \
+            "$(cat /tmp/chronos-test-path)" "$(cat /tmp/chronos-lib-path)"
 
   core-fast:
     runs-on: ubuntu-latest
