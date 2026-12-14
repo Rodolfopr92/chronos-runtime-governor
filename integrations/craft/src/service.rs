@@ -394,6 +394,14 @@ fn session(
             if client.monitor { " monitor" } else { "" },
         );
     }
+    if version == 2 && words[3] == "admission" && words[4] == "0" && client.monitor {
+        let stats = control.1.admission_snapshot();
+        return writeln!(
+            stream,
+            "ADMISSION 2 {} {} {} {} {}",
+            stats.waiting, stats.admitted, stats.rejected, stats.timed_out, stats.abandoned,
+        );
+    }
     if words[3] == "monitor" && words[4] == "0" && client.monitor {
         let snapshot = runtime.block_on(control.0.snapshot());
         let capacity = control.1.capacity();
