@@ -196,17 +196,9 @@ impl WorkspaceRuntime {
     {
         let (request, reservation) = self.prepare(operation, memory_mb)?;
         self.governor
-            .submit_cooperative(request, move |token| async move {
-                // The blocking closure owns the reservation even if the outer
-                // runtime shuts down before the worker exits.
-                tokio::task::spawn_blocking(move || {
-                    let _reservation = reservation;
-                    task(token)
-                })
-                .await
-                .map_err(|_| {
-                    ChronosError::WorkloadFailed("blocking workspace task stopped".into())
-                })?
+            .submit_blocking(request, move |token| {
+                let _reservation = reservation;
+                task(token)
             })
     }
 
