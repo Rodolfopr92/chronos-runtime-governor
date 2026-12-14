@@ -18,8 +18,7 @@ fn independent_native_clients_use_one_runtime_without_ambient_tokio() {
         .enable_all()
         .build()
         .unwrap();
-    let authority =
-        WorkspaceRuntime::new(Governor::default(), WorkspaceLimits::default()).unwrap();
+    let authority = WorkspaceRuntime::new(Governor::default(), WorkspaceLimits::default()).unwrap();
     let quota = WorkspaceLimits {
         max_outstanding: 1,
         memory_budget_mb: 200,
@@ -43,8 +42,13 @@ fn independent_native_clients_use_one_runtime_without_ambient_tokio() {
     )
     .unwrap();
     assert!(tokio::runtime::Handle::try_current().is_err());
-    assert_eq!(grid.operations(), &[Operation::ProfileCsv, Operation::ProfileMail]);
-    let csv = grid.submit(Operation::ProfileCsv, file(b"a,b\n1,2\n")).unwrap();
+    assert_eq!(
+        grid.operations(),
+        &[Operation::ProfileCsv, Operation::ProfileMail]
+    );
+    let csv = grid
+        .submit(Operation::ProfileCsv, file(b"a,b\n1,2\n"))
+        .unwrap();
     let csv_id = csv.id();
     assert!(same.submit(Operation::ProfileCsv, file(b"a,b")).is_err());
     let eml = mail
@@ -81,7 +85,10 @@ fn rejected_or_cancelled_host_submission_releases_quota() {
         runtime.handle().clone(),
         &authority,
         "wordcraft",
-        WorkspaceLimits { max_outstanding: 1, memory_budget_mb: 200 },
+        WorkspaceLimits {
+            max_outstanding: 1,
+            memory_budget_mb: 200,
+        },
         Path::new(env!("CARGO_BIN_EXE_chronos-craft-worker")),
     )
     .unwrap();
