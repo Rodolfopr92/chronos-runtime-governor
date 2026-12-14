@@ -51,3 +51,7 @@ Acceptance: representative mixed app benchmark demonstrates bounded resource usa
 3. Measure actual workloads before changing scheduling policies; implement portability and GPU/browser in distinct tracks, not one universal scheduler.
 
 All three are proposed milestones, not completed features. Maintain source/CI provenance and append transferable verified lessons to astra-engineering-lessons-skill; preserve historic findings. No estimate of duration or claim of production readiness.
+
+## Step 1 implementation checkpoint
+
+See [STEP1_NATIVE_AUTHORITY_HARDENING.md](STEP1_NATIVE_AUTHORITY_HARDENING.md). Substantial implementation and initial delegated test success; exact-head CI, active-worker crash and resource-load tests, production supervisor verification, and independent security audit remain open. Do not mark complete or advance deployment before gates pass.
