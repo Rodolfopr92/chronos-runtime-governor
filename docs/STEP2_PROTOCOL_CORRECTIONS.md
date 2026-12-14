@@ -35,3 +35,7 @@ Later owner/monitor/pilot changes 310ccd5,754a835,4ae430d,cb9bc27,dec2a916; boun
 ## Remaining gates
 
 Full exact-head ordinary and pilot CI, actual upstream build and GUI operations, sustained load, independent Step 1 security review, real cancellation during held upload/work under load, monitor live GUI test, socket backlog stress, peer server identity/TOCTOU review and finer typed worker timeout/policy errors. No production certification. Preserve old report and lesson history; Step 3 not started.
+
+## Verified correction checkpoint
+
+[Run 49414186241 core-fast](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49414186241/job/152097250337), code 8c7e5b8: all eight SDK tests and all 38 core tests passed, including completion-wins failed cancel, unknown result, cancelled transfer and FIFO/symlink tests. Locked fmt, SDK Clippy and cargo tree succeeded. Same run delegated sandbox and frontend jobs passed; ordinary Craft tests passed and optimized build remained running, native desktop pending. Subsequent code 3e11bb7 [run 49414322439](https://github.com/Rodolfopr92/chronos-runtime-governor/actions/runs/49414322439) core-fast and frontend passed including final bounded-control changes; full Craft, sandbox and desktop still running at last check. Prior pilot jobs superseded/cancelled; no completed upstream success. This is the evidence cutoff, not a full-head certification.
