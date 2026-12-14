@@ -8,8 +8,8 @@ pub mod config;
 pub mod error;
 pub mod governor;
 pub mod health;
-pub mod sampler;
 pub mod policy;
+pub mod sampler;
 pub mod workspace;
 
 pub use config::{GovernorConfig, PoolPolicy};
@@ -21,4 +21,6 @@ pub use governor::{
 pub use health::{BenchmarkResult, DatabaseHealth, HealthService, HealthSnapshot, VaultHealth};
 pub use sampler::{SystemSampler, SystemSnapshot};
 
-pub use workspace::{AdmissionSnapshot, WorkspaceCapacity, WorkspaceLimits, WorkspaceOperation, WorkspaceRuntime};
+pub use workspace::{
+    AdmissionSnapshot, WorkspaceCapacity, WorkspaceLimits, WorkspaceOperation, WorkspaceRuntime,
+};
