@@ -7,7 +7,7 @@ const work = (durationMs: number, className: WorkloadRequest["class"] = "heavy")
 });
 
 describe("CHRONOS browser simulation contracts", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
   it("preserves the native pool capacities and FIFO queue", async () => {
