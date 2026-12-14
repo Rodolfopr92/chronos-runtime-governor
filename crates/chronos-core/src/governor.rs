@@ -227,11 +227,39 @@ impl Governor {
         self.events.subscribe()
     }
 
-    /// Compatibility entry point for trusted demo callers. IPC must use the
-    /// fallible bounded variant instead.
+    /// Compatibility entry point: a rejected request gets a terminal failed
+    /// ledger entry rather than a running task. New callers should use the
+    /// fallible variant to receive admission errors directly.
     pub async fn spawn_simulated(&self, request: WorkloadRequest) -> Uuid {
-        let guard = self.register(&request);
-        self.start_simulated(request, guard)
+        let class = request.class;
+        let memory_hint_mb = request.memory_hint_mb;
+        match self.try_spawn_simulated(request) {
+            Ok(id) => id,
+            Err(error) => {
+                let id = Uuid::new_v4();
+                let now = Utc::now();
+                let job = JobSnapshot {
+                    id,
+                    label: "rejected demo workload".into(),
+                    class,
+                    state: JobState::Failed,
+                    memory_hint_mb,
+                    queued_at: now,
+                    started_at: None,
+                    finished_at: Some(now),
+                    wait_ms: Some(0),
+                    run_ms: None,
+                    error: Some(error.to_string()),
+                };
+                let mut ledger = self.ledger();
+                ledger.jobs.insert(id, job.clone());
+                ledger.order.push_back(id);
+                ledger.counters.failed += 1;
+                self.emit(&mut ledger, job);
+                self.prune_history(&mut ledger);
+                id
+            }
+        }
     }
 
     pub fn try_spawn_simulated(&self, request: WorkloadRequest) -> ChronosResult<Uuid> {
@@ -377,20 +405,6 @@ impl Governor {
             total_cancelled: counters.cancelled,
             total_timed_out: counters.timed_out,
         }
-    }
-
-    fn register(&self, request: &WorkloadRequest) -> JobGuard {
-        self.register_with(Uuid::new_v4(), request, CancellationToken::new())
-    }
-
-    fn register_with(
-        &self,
-        job_id: Uuid,
-        request: &WorkloadRequest,
-        token: CancellationToken,
-    ) -> JobGuard {
-        let mut ledger = self.ledger();
-        self.insert_job(&mut ledger, job_id, request, token)
     }
 
     fn try_register_with(
@@ -710,6 +724,15 @@ mod tests {
         assert!(governor
             .try_spawn_simulated(WorkloadRequest::demo("extra", WorkloadClass::Heavy, 1))
             .is_err());
+        let rejected = governor
+            .spawn_simulated(WorkloadRequest::demo("legacy", WorkloadClass::Heavy, 1))
+            .await;
+        let snapshot = governor.snapshot().await;
+        assert_eq!(snapshot.total_failed, 1);
+        assert!(snapshot
+            .jobs
+            .iter()
+            .any(|job| job.id == rejected && job.state == JobState::Failed));
         for id in ids {
             governor.cancel(id).await.unwrap();
         }
