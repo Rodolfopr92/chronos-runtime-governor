@@ -195,11 +195,10 @@ impl WorkspaceRuntime {
         F: FnOnce(CancellationToken) -> ChronosResult<T> + Send + 'static,
     {
         let (request, reservation) = self.prepare(operation, memory_mb)?;
-        self.governor
-            .submit_blocking(request, move |token| {
-                let _reservation = reservation;
-                task(token)
-            })
+        self.governor.submit_blocking(request, move |token| {
+            let _reservation = reservation;
+            task(token)
+        })
     }
 
     pub async fn run<T, F, Fut>(
