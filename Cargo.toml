@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/chronos-core",
+  "crates/chronos-client",
   "apps/desktop/src-tauri",
 ]
 resolver = "2"
