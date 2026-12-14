@@ -3,7 +3,7 @@
 set -euo pipefail
 relative="$(sed -n 's/^0:://p' /proc/self/cgroup)"
 case "$relative" in
-  */chronos-ci-sandbox.service) ;;
+  */chronos-ci-sandbox.service|*/chronos-ci-crash.service) ;;
   *) echo "Refusing to modify a non-test cgroup: $relative" >&2; exit 1 ;;
 esac
 root="/sys/fs/cgroup$relative"
