@@ -17,10 +17,9 @@ pub mod mime;
 #[cfg(target_os = "linux")]
 pub mod service;
 
-const MIB: usize = 1024 * 1024;
-const MAX_BYTES: usize = 8 * MIB;
-const MAX_RECORDS: usize = 100_000;
-const MAX_FIELDS: usize = 256;
+const MAX_BYTES: usize = chronos_client::MAX_INPUT as usize;
+const MAX_RECORDS: usize = chronos_client::MAX_CSV_RECORDS;
+const MAX_FIELDS: usize = chronos_client::MAX_CSV_FIELDS;
 
 /// A summary, not a retained copy of the input or a database write.
 #[derive(Debug, PartialEq, Eq)]
