@@ -250,11 +250,15 @@ async fn queued_cancel_releases_reservation_without_invoking_task() {
     let (started, ready) = oneshot::channel();
     let (release, held) = oneshot::channel();
     let first = runtime
-        .submit(WorkspaceOperation::DocumentConversion, 100, |_| async move {
-            started.send(()).unwrap();
-            held.await.unwrap();
-            Ok(())
-        })
+        .submit(
+            WorkspaceOperation::DocumentConversion,
+            100,
+            |_| async move {
+                started.send(()).unwrap();
+                held.await.unwrap();
+                Ok(())
+            },
+        )
         .unwrap();
     ready.await.unwrap();
     let queued = runtime
