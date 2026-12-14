@@ -200,9 +200,16 @@ async fn concurrent_events_are_monotonic_and_terminal_once() {
         submission.await.unwrap();
     }
     let mut per_job = std::collections::HashMap::new();
+    let mut running = 0;
     for sequence in 1..=96 {
         let event = events.try_recv().unwrap();
         assert_eq!(event.sequence, sequence);
+        match event.job.state {
+            JobState::Running => running += 1,
+            JobState::Completed => running -= 1,
+            _ => {}
+        }
+        assert!((0..=2).contains(&running), "ledger exceeded pool capacity");
         let states = per_job.entry(event.job.id).or_insert_with(Vec::new);
         states.push(event.job.state);
     }
