@@ -90,3 +90,57 @@ impl Drop for Group {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    #[test]
+    #[ignore = "requires delegated cgroup v2"]
+    fn kernel_policy_and_descendant_drain() {
+        let parent = std::env::var_os("CHRONOS_CGROUP_PARENT").unwrap();
+        let parent = validate_parent(Path::new(&parent)).unwrap();
+        let group = Group::create(&parent).unwrap();
+        let path = group.path().to_owned();
+        assert_eq!(
+            fs::read_to_string(path.join("memory.max")).unwrap().trim(),
+            MEMORY_MAX.to_string()
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("memory.swap.max")).unwrap().trim(),
+            "0"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("pids.max")).unwrap().trim(),
+            PIDS_MAX.to_string()
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("cpu.max")).unwrap().trim(),
+            CPU_MAX
+        );
+        // Fixed trusted test fixture, never an application-supplied command.
+        // Join before spawning a descendant; signal readiness via stdout.
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '%s' $$ > \"$1/cgroup.procs\" || exit 1; sleep 60 & echo ready; wait",
+                "fixture",
+            ])
+            .arg(&path)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "ready");
+        let members = fs::read_to_string(path.join("cgroup.procs")).unwrap();
+        assert!(members.lines().count() >= 2);
+        drop(group);
+        assert!(!child.wait().unwrap().success());
+        assert!(!path.exists());
+    }
+}
