@@ -157,9 +157,12 @@ where
 
 #[tauri::command]
 async fn optimize_database(state: State<'_, AppState>) -> Result<(), String> {
-    run_storage(&state, "Optimize database", WorkloadClass::Heavy, |health| {
-        health.optimize()
-    })
+    run_storage(
+        &state,
+        "Optimize database",
+        WorkloadClass::Heavy,
+        |health| health.optimize(),
+    )
     .await
 }
 
