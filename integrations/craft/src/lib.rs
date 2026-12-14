@@ -8,6 +8,8 @@ use std::io::Read;
 use tokio_util::sync::CancellationToken;
 
 #[cfg(target_os = "linux")]
+pub mod host;
+#[cfg(target_os = "linux")]
 pub mod isolated;
 pub mod mime;
 
