@@ -69,3 +69,7 @@ See [CRAFT_ECOSYSTEM_INTEGRATION.md](CRAFT_ECOSYSTEM_INTEGRATION.md) for the sou
 ### Shared authority checkpoint
 
 [CRAFT_SHARED_AUTHORITY.md](CRAFT_SHARED_AUTHORITY.md) describes the standalone Linux local service and strict worker path (delegated cgroup v2 + Bubblewrap). Real independent client processes and kernel descendant drain tests passed on code 8a589a8, run 49406545239 sandbox job. Existing desktop remains a separate consumer of base Chronos; it is not yet an admin client of this standalone service. Same-user trusted local clients only; upstream editors, distribution, other OSes, workload-specific policy and browser/GPU coordination remain open. No remote exposure or license change.
+
+### Next three critical milestones
+
+See [NEXT_THREE_CRITICAL_STEPS.md](NEXT_THREE_CRITICAL_STEPS.md) for the ordered native authority hardening, real Craft adoption, and heterogeneous resource governance roadmap, including the current CI blocker and acceptance gates.
