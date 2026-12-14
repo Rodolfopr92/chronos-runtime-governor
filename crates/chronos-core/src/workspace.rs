@@ -64,6 +64,8 @@ const MAX_WAITERS: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmissionSnapshot {
     pub waiting: usize,
+    pub peak_waiting: usize,
+    pub max_wait_usec: u64,
     pub admitted: u64,
     pub rejected: u64,
     pub timed_out: u64,
@@ -145,6 +147,8 @@ impl Admission {
                 closing: false,
                 stats: AdmissionSnapshot {
                     waiting: 0,
+                    peak_waiting: 0,
+                    max_wait_usec: 0,
                     admitted: 0,
                     rejected: 0,
                     timed_out: 0,
@@ -171,6 +175,9 @@ impl Admission {
             ));
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing {
+            return Err(ChronosError::Cancelled);
+        }
         if let Some(client) = state.clients.get(name) {
             if client.limits == limits {
                 return Ok(());
@@ -290,7 +297,8 @@ impl Admission {
         cancel: &CancellationToken,
     ) -> ChronosResult<Reservation> {
         let mut changed = self.changed.subscribe();
-        let deadline = tokio::time::Instant::now() + timeout;
+        let queued_at = tokio::time::Instant::now();
+        let deadline = queued_at + timeout;
         let id = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(error) = self.validate_estimate(&state, client, memory) {
@@ -319,6 +327,7 @@ impl Admission {
                 id,
                 client: client.map(str::to_owned),
             });
+            state.stats.peak_waiting = state.stats.peak_waiting.max(state.queue.len());
             id
         };
         let mut waiter = Waiting {
@@ -343,6 +352,8 @@ impl Admission {
                 if state.queue.front().is_some_and(|w| w.id == id) {
                     if let Ok(reservation) = self.take_locked(&mut state, client, memory as usize) {
                         state.queue.pop_front();
+                        let waited = queued_at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+                        state.stats.max_wait_usec = state.stats.max_wait_usec.max(waited);
                         waiter.armed = false;
                         self.notify();
                         return Ok(reservation);
