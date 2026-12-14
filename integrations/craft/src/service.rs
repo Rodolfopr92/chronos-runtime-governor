@@ -88,6 +88,40 @@ fn private_parent(parent: &Path, uid: u32) -> io::Result<PathBuf> {
     parent.canonicalize()
 }
 
+// Only retire the previous session named in our private discovery record.
+// Never follow arbitrary paths supplied by a client or scan unrelated files.
+fn retire_discovery(parent: &Path, path: &Path) -> io::Result<()> {
+    let old = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !old.metadata()?.is_file() {
+        return Err(other("invalid discovery record"));
+    }
+    let mut record = String::new();
+    old.take(128).read_to_string(&mut record)?;
+    let name = record.trim_end_matches('\n');
+    let valid = name.strip_prefix("chronos-").is_some_and(|suffix| {
+        suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    if !valid {
+        return Err(other("invalid previous session name"));
+    }
+    let session = parent.join(name);
+    match std::fs::symlink_metadata(&session) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(session)?,
+        Ok(_) => return Err(other("invalid prior session directory")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    std::fs::remove_file(path)
+}
+
 fn application_policy(spec: &str) -> io::Result<(&str, bool, bool)> {
     let (name, scope) = spec.split_once(':').unwrap_or((spec, "csv,mail"));
     match scope {
@@ -118,20 +152,21 @@ impl LocalService {
             .create(true)
             .truncate(false)
             .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(parent.join("authority.lock"))?;
+        let meta = lock.metadata()?;
+        if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+            return Err(other("invalid authority lock"));
+        }
         lock.try_lock()
             .map_err(|_| other("authority already running"))?;
+        let discovery_path = parent.join("current");
+        crate::cgroup::recover_empty_groups(cgroup_parent)?;
+        retire_discovery(&parent, &discovery_path)?;
         let discovery = Discovery {
-            path: parent.join("current"),
+            path: discovery_path,
             _lock: lock,
         };
-        match std::fs::remove_file(&discovery.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-        crate::cgroup::recover_empty_groups(cgroup_parent)?;
         crate::isolated::verify_sandbox(worker, cgroup_parent)
             .map_err(|_| other("sandbox startup probe failed"))?;
         let directory = tempfile::Builder::new()
