@@ -32,10 +32,7 @@ pub(crate) fn recover_empty_groups(parent: &Path) -> io::Result<()> {
     for entry in fs::read_dir(parent)? {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(suffix) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix("chronos-"))
-        else {
+        let Some(suffix) = name.to_str().and_then(|name| name.strip_prefix("chronos-")) else {
             continue;
         };
         if suffix.len() != 32 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
