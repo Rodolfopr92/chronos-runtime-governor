@@ -170,6 +170,68 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     }
     assert!(!directory.exists());
     assert!(!parent.path().join("current").exists());
+
+    // Crash/restart on an idle authority: discovery and credentials must
+    // not outlive the authority. The outer delegated test unit owns cleanup.
+    let launch = || {
+        Command::new(env!("CARGO_BIN_EXE_chronos-craft-service"))
+            .arg(parent.path())
+            .arg(env!("CARGO_BIN_EXE_chronos-craft-worker"))
+            .arg(&cgroup_parent)
+            .args(["--supervised", "gridcraft:csv"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let ready_dir = |child: &mut Child| {
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        std::path::PathBuf::from(ready.trim().strip_prefix("READY ").unwrap())
+    };
+    let mut first = Daemon(launch());
+    let old_dir = ready_dir(&mut first.0);
+    let old_token = std::fs::read_to_string(old_dir.join("gridcraft.token")).unwrap();
+    first.0.kill().unwrap();
+    assert!(!first.0.wait().unwrap().success());
+    let mut second = Daemon(launch());
+    let new_dir = ready_dir(&mut second.0);
+    assert_ne!(old_dir, new_dir);
+    assert!(!old_dir.exists());
+    let new_token = std::fs::read_to_string(new_dir.join("gridcraft.token")).unwrap();
+    assert_ne!(old_token, new_token);
+    let mut stale = open(&new_dir, "gridcraft", &old_token, "csv", b"");
+    assert_eq!(line(&mut stale), "ERR auth\n");
+    let mut valid = open(&new_dir, "gridcraft", &new_token, "csv", b"a,b\n");
+    let job = line(&mut valid);
+    assert!(job.starts_with("JOB "));
+    assert!(line(&mut valid).starts_with("OK "));
+    // Send SIGTERM to the known test child only, exercising the supervised
+    // daemon path with stdin closed and no arbitrary process targeting.
+    assert!(
+        Command::new("/usr/bin/kill")
+            .arg("-TERM")
+            .arg(second.0.id().to_string())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = second.0.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "SIGTERM drain timed out"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!new_dir.exists());
+    assert!(!parent.path().join("current").exists());
     assert!(std::fs::read_dir(cgroup_parent).unwrap().all(|entry| {
         !entry
             .unwrap()
