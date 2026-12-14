@@ -43,3 +43,14 @@ jobs:
       - run: npm run build
       - run: python3 scripts/validate_repository.py
       - run: python3 scripts/check_demo_inline_js.py
+
+  craft-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --manifest-path integrations/craft/Cargo.toml --all --check
+      - run: cargo clippy --manifest-path integrations/craft/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path integrations/craft/Cargo.toml
