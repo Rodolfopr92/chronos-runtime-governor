@@ -8,6 +8,8 @@ use std::io::Read;
 use tokio_util::sync::CancellationToken;
 
 pub mod mime;
+#[cfg(target_os = "linux")]
+pub mod isolated;
 
 const MIB: usize = 1024 * 1024;
 const MAX_BYTES: usize = 8 * MIB;
@@ -64,44 +66,53 @@ fn read_bounded(file: &mut File, token: &CancellationToken) -> ChronosResult<Vec
 /// estimate, not an OS-enforced memory ceiling.
 pub fn submit_csv_profile(
     runtime: &WorkspaceRuntime,
-    mut file: File,
+    file: File,
 ) -> ChronosResult<CooperativeJob<CsvProfile>> {
     check_file(&file)?;
     // Reserve against the maximum, not initial metadata: a file may grow.
     // Allow for input, decoded data, per-field allocations and parser scratch.
     runtime.submit_blocking(WorkspaceOperation::Indexing, 48, move |token| {
-        let bytes = read_bounded(&mut file, &token)?;
-        let text = std::str::from_utf8(&bytes).map_err(|_| failed("CSV must be UTF-8"))?;
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let delimiter = char::from(craft_csv::sniff_csv_delimiter(text, '"'));
-        let mut records = 0;
-        let mut max_fields = 0;
-        let mut problem = None;
-        craft_csv::parse_records(text, delimiter, '"', MAX_FIELDS + 1, |row| {
-            if token.is_cancelled() {
-                problem = Some(ChronosError::Cancelled);
-                return false;
-            }
-            if records == MAX_RECORDS || row.len() > MAX_FIELDS {
-                problem = Some(failed("CSV record or field limit exceeded"));
-                return false;
-            }
-            records += 1;
-            max_fields = max_fields.max(row.len());
-            true
-        });
-        if let Some(error) = problem {
-            return Err(error);
-        }
+        profile_csv(file, &token)
+    })
+}
+
+/// Trusted in-process worker entry point; use isolated adapter for external inputs.
+pub fn profile_csv(
+    mut file: File,
+    token: &tokio_util::sync::CancellationToken,
+) -> ChronosResult<CsvProfile> {
+    check_file(&file)?;
+    let bytes = read_bounded(&mut file, token)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| failed("CSV must be UTF-8"))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let delimiter = char::from(craft_csv::sniff_csv_delimiter(text, '"'));
+    let mut records = 0;
+    let mut max_fields = 0;
+    let mut problem = None;
+    craft_csv::parse_records(text, delimiter, '"', MAX_FIELDS + 1, |row| {
         if token.is_cancelled() {
-            return Err(ChronosError::Cancelled);
+            problem = Some(ChronosError::Cancelled);
+            return false;
         }
-        Ok(CsvProfile {
-            bytes: bytes.len(),
-            records,
-            max_fields,
-            delimiter,
-        })
+        if records == MAX_RECORDS || row.len() > MAX_FIELDS {
+            problem = Some(failed("CSV record or field limit exceeded"));
+            return false;
+        }
+        records += 1;
+        max_fields = max_fields.max(row.len());
+        true
+    });
+    if let Some(error) = problem {
+        return Err(error);
+    }
+    if token.is_cancelled() {
+        return Err(ChronosError::Cancelled);
+    }
+    Ok(CsvProfile {
+        bytes: bytes.len(),
+        records,
+        max_fields,
+        delimiter,
     })
 }
 
