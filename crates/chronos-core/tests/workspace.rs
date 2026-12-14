@@ -283,3 +283,90 @@ async fn queued_cancel_releases_reservation_without_invoking_task() {
     first.wait().await.unwrap();
     assert_eq!(runtime.capacity().available_memory_mb, 512);
 }
+
+#[tokio::test]
+async fn named_clients_share_global_budget_without_multiplying_client_quota() {
+    let host = WorkspaceRuntime::new(
+        Governor::default(),
+        WorkspaceLimits {
+            max_outstanding: 4,
+            memory_budget_mb: 200,
+        },
+    )
+    .unwrap();
+    let quota = WorkspaceLimits {
+        max_outstanding: 2,
+        memory_budget_mb: 120,
+    };
+    let word = host.client("wordcraft", quota).unwrap();
+    let same = host.client("wordcraft", quota).unwrap();
+    let mail = host.client("mailcraft", quota).unwrap();
+    let (release, held) = oneshot::channel::<()>();
+    let job = word
+        .submit(WorkspaceOperation::Indexing, 100, |_| async move {
+            held.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(same.capacity().available_memory_mb, 20);
+    assert!(same
+        .submit(WorkspaceOperation::Indexing, 21, |_| async { Ok(()) })
+        .is_err());
+    assert_eq!(host.capacity().available_memory_mb, 100);
+    let (release_mail, held_mail) = oneshot::channel::<()>();
+    let mail_job = mail
+        .submit(WorkspaceOperation::AttachmentProcessing, 80, |_| async move {
+            held_mail.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(host.capacity().available_memory_mb, 20);
+    assert!(mail
+        .submit(WorkspaceOperation::Indexing, 21, |_| async { Ok(()) })
+        .is_err());
+    release.send(()).unwrap();
+    release_mail.send(()).unwrap();
+    job.wait().await.unwrap();
+    mail_job.wait().await.unwrap();
+    assert_eq!(host.capacity().available_memory_mb, 200);
+    assert_eq!(same.capacity().available_memory_mb, 120);
+}
+
+#[tokio::test]
+async fn scoped_client_cannot_register_another_or_change_existing_policy() {
+    let host = WorkspaceRuntime::new(Governor::default(), WorkspaceLimits::default()).unwrap();
+    let quota = WorkspaceLimits {
+        max_outstanding: 1,
+        memory_budget_mb: 200,
+    };
+    let client = host.client("gridcraft", quota).unwrap();
+    assert!(client.client("other", quota).is_err());
+    assert!(host.client("gridcraft", WorkspaceLimits::default()).is_err());
+    assert!(host.client("bad/id", quota).is_err());
+    let (release, held) = oneshot::channel::<()>();
+    let job = client
+        .submit(WorkspaceOperation::Indexing, 1, |_| async move {
+            held.await.unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert!(host
+        .client("gridcraft", quota)
+        .unwrap()
+        .submit(WorkspaceOperation::Indexing, 1, |_| async { Ok(()) })
+        .is_err());
+    release.send(()).unwrap();
+    job.wait().await.unwrap();
+    assert_eq!(client.capacity().available_slots, 1);
+}
+
+#[test]
+fn application_registry_is_bounded() {
+    let host = WorkspaceRuntime::new(Governor::default(), WorkspaceLimits::default()).unwrap();
+    for id in 0..64 {
+        host.client(&format!("app-{id}"), WorkspaceLimits::default())
+            .unwrap();
+    }
+    assert!(host.client("overflow", WorkspaceLimits::default()).is_err());
+    assert!(host.client("app-0", WorkspaceLimits::default()).is_ok());
+}
