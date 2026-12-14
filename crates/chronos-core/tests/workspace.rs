@@ -315,10 +315,14 @@ async fn named_clients_share_global_budget_without_multiplying_client_quota() {
     assert_eq!(host.capacity().available_memory_mb, 100);
     let (release_mail, held_mail) = oneshot::channel::<()>();
     let mail_job = mail
-        .submit(WorkspaceOperation::AttachmentProcessing, 80, |_| async move {
-            held_mail.await.unwrap();
-            Ok(())
-        })
+        .submit(
+            WorkspaceOperation::AttachmentProcessing,
+            80,
+            |_| async move {
+                held_mail.await.unwrap();
+                Ok(())
+            },
+        )
         .unwrap();
     assert_eq!(host.capacity().available_memory_mb, 20);
     assert!(mail
@@ -341,7 +345,9 @@ async fn scoped_client_cannot_register_another_or_change_existing_policy() {
     };
     let client = host.client("gridcraft", quota).unwrap();
     assert!(client.client("other", quota).is_err());
-    assert!(host.client("gridcraft", WorkspaceLimits::default()).is_err());
+    assert!(host
+        .client("gridcraft", WorkspaceLimits::default())
+        .is_err());
     assert!(host.client("bad/id", quota).is_err());
     let (release, held) = oneshot::channel::<()>();
     let job = client
