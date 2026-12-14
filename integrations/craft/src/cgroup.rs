@@ -33,7 +33,10 @@ impl Group {
     pub(crate) fn create(parent: &Path) -> io::Result<Self> {
         let mut random = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let name = random.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let name = random
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
         let path = parent.join(format!("chronos-{name}"));
         fs::create_dir(&path)?;
         let configured = (|| -> io::Result<()> {
