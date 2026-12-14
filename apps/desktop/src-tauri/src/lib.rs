@@ -202,7 +202,8 @@ pub fn run() {
                 .initialize_demo()
                 .map_err(|error| error.to_string())?;
             let governor = Governor::new(GovernorConfig::default());
-            let sampler = SystemSampler::start(Duration::from_millis(750), 120);
+            let runtime = tauri::async_runtime::handle();
+            let sampler = SystemSampler::start_on(runtime.inner(), Duration::from_millis(750), 120);
             bridge_events(app.handle().clone(), governor.clone());
             app.manage(AppState {
                 governor,
