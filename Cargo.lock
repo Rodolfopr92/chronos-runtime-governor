@@ -353,6 +353,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chronos-client"
+version = "0.1.0"
+
+[[package]]
 name = "chronos-core"
 version = "0.1.0"
 dependencies = [
@@ -373,6 +377,7 @@ dependencies = [
 name = "chronos-desktop"
 version = "0.1.0"
 dependencies = [
+ "chronos-client",
  "chrono",
  "chronos-core",
  "serde",
