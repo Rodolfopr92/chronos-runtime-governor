@@ -55,3 +55,7 @@ All three are proposed milestones, not completed features. Maintain source/CI pr
 ## Step 1 implementation checkpoint
 
 See [STEP1_NATIVE_AUTHORITY_HARDENING.md](STEP1_NATIVE_AUTHORITY_HARDENING.md). Substantial implementation and initial delegated test success; exact-head CI, active-worker crash and resource-load tests, production supervisor verification, and independent security audit remain open. Do not mark complete or advance deployment before gates pass.
+
+## Step 2 implementation checkpoint
+
+See [STEP2_CRAFT_CLIENT_INTEGRATION.md](STEP2_CRAFT_CLIENT_INTEGRATION.md). Step 1 has a complete green CI baseline at 889cfc1, but independent audit remains open. New dependency-free client crate, scoped discovery/read-only monitor, native desktop panel and pinned upstream CLI pilot overlays are committed. Actual upstream build and GUI import/attachment integration, authorized global admin cancellation and latest full CI remain separate gates. No production deployment.
