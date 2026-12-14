@@ -57,19 +57,47 @@ impl IsolatedCraft {
         Ok(worker)
     }
 
+    fn reservation(&self, mode: &str) -> u32 {
+        if self.cgroup_parent.is_some() {
+            crate::profiles::profile(mode).reservation_mib
+        } else {
+            144
+        }
+    }
+
     pub fn csv(
         &self,
         runtime: &WorkspaceRuntime,
         file: File,
     ) -> ChronosResult<CooperativeJob<CsvProfile>> {
         check_file(&file)?;
+        runtime.submit_blocking(
+            WorkspaceOperation::Indexing,
+            self.reservation("csv"),
+            self.csv_task(file),
+        )
+    }
+
+    pub async fn csv_fair(
+        &self,
+        runtime: &WorkspaceRuntime,
+        file: File,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> ChronosResult<CooperativeJob<CsvProfile>> {
+        check_file(&file)?;
+        runtime.submit_blocking_fair(
+            WorkspaceOperation::Indexing,
+            self.reservation("csv"),
+            timeout,
+            cancel,
+            self.csv_task(file),
+        ).await
+    }
+
+    fn csv_task(&self, file: File) -> impl FnOnce(CancellationToken) -> ChronosResult<CsvProfile> + Send + 'static {
         let worker = self.clone();
-        let reservation = if self.cgroup_parent.is_some() {
-            192
-        } else {
-            144
-        };
-        runtime.submit_blocking(WorkspaceOperation::Indexing, reservation, move |token| {
+        move |token| {
             let response = run_worker(
                 &worker.executable,
                 "csv",
@@ -95,7 +123,7 @@ impl IsolatedCraft {
                 max_fields: v[2],
                 delimiter,
             })
-        })
+}
     }
 
     pub fn mail(
@@ -104,16 +132,33 @@ impl IsolatedCraft {
         file: File,
     ) -> ChronosResult<CooperativeJob<MailProfile>> {
         check_file(&file)?;
-        let worker = self.clone();
-        let reservation = if self.cgroup_parent.is_some() {
-            192
-        } else {
-            144
-        };
         runtime.submit_blocking(
             WorkspaceOperation::AttachmentProcessing,
-            reservation,
-            move |token| {
+            self.reservation("mail"),
+            self.mail_task(file),
+        )
+    }
+
+    pub async fn mail_fair(
+        &self,
+        runtime: &WorkspaceRuntime,
+        file: File,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> ChronosResult<CooperativeJob<MailProfile>> {
+        check_file(&file)?;
+        runtime.submit_blocking_fair(
+            WorkspaceOperation::AttachmentProcessing,
+            self.reservation("mail"),
+            timeout,
+            cancel,
+            self.mail_task(file),
+        ).await
+    }
+
+    fn mail_task(&self, file: File) -> impl FnOnce(CancellationToken) -> ChronosResult<MailProfile> + Send + 'static {
+        let worker = self.clone();
+        move |token| {
                 let response = run_worker(
                     &worker.executable,
                     "mail",
@@ -138,9 +183,9 @@ impl IsolatedCraft {
                     attachment_candidates: v[3],
                     attachment_bytes: v[4],
                 })
-            },
-        )
+}
     }
+
 }
 
 /// Check the actual strict worker before publishing service readiness.
