@@ -121,6 +121,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mail_and_csv_work_compete_for_the_same_reservations() {
+        let runtime = WorkspaceRuntime::new(
+            Governor::default(),
+            WorkspaceLimits {
+                max_outstanding: 2,
+                memory_budget_mb: 100,
+            },
+        )
+        .unwrap();
+        let (release, held) = tokio::sync::oneshot::channel::<()>();
+        let job = runtime
+            .submit(WorkspaceOperation::Indexing, 48, |_| async move {
+                held.await.unwrap();
+                Ok(())
+            })
+            .unwrap();
+        assert!(submit_mail_profile(&runtime, input(b"\r\nhello")).is_err());
+        release.send(()).unwrap();
+        job.wait().await.unwrap();
+        let result = submit_mail_profile(&runtime, input(b"\r\nhello"))
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        assert_eq!(result.output.leaf_parts, 1);
+        assert_eq!(runtime.capacity().available_memory_mb, 100);
+    }
+
+    #[tokio::test]
     async fn shared_budget_applies_to_mail() {
         let runtime = WorkspaceRuntime::new(
             Governor::default(),
