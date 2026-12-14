@@ -175,9 +175,10 @@ impl Admission {
         let memory = memory_mb as usize;
         state.available.check(memory)?;
         if let Some(name) = client {
-            let budget = state.clients.get_mut(name).ok_or_else(|| {
-                ChronosError::WorkloadFailed("unknown workspace client".into())
-            })?;
+            let budget = state
+                .clients
+                .get_mut(name)
+                .ok_or_else(|| ChronosError::WorkloadFailed("unknown workspace client".into()))?;
             budget.available.check(memory)?;
             budget.available.reserve(memory);
         }
