@@ -3,11 +3,10 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use chronos_core::policy::{ResourceObservation, ResourceProfile};
 
-pub(crate) const MEMORY_MAX: u64 = 160 * 1024 * 1024;
-pub(crate) const PIDS_MAX: u32 = 16;
-pub(crate) const CPU_MAX: &str = "100000 100000";
+
 
 pub(crate) fn validate_parent(parent: &Path) -> io::Result<PathBuf> {
     let parent = parent.canonicalize()?;
@@ -54,10 +53,12 @@ pub(crate) fn recover_empty_groups(parent: &Path) -> io::Result<()> {
 
 pub(crate) struct Group {
     path: PathBuf,
+    created: Instant,
 }
 
 impl Group {
-    pub(crate) fn create(parent: &Path) -> io::Result<Self> {
+    pub(crate) fn create(parent: &Path, profile: ResourceProfile) -> io::Result<Self> {
+        profile.require(crate::profiles::STRICT_CAPABILITIES).map_err(|_| io::Error::other("unsupported worker policy"))?;
         let mut random = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut random)?;
         let name = random
@@ -67,11 +68,11 @@ impl Group {
         let path = parent.join(format!("chronos-{name}"));
         fs::create_dir(&path)?;
         let configured = (|| -> io::Result<()> {
-            fs::write(path.join("memory.max"), MEMORY_MAX.to_string())?;
+            fs::write(path.join("memory.max"), (u64::from(profile.memory_max_mib) * 1024 * 1024).to_string())?;
             fs::write(path.join("memory.swap.max"), "0")?;
             fs::write(path.join("memory.oom.group"), "1")?;
-            fs::write(path.join("pids.max"), PIDS_MAX.to_string())?;
-            fs::write(path.join("cpu.max"), CPU_MAX)?;
+            fs::write(path.join("pids.max"), profile.max_tasks.to_string())?;
+            fs::write(path.join("cpu.max"), format!("{} 100000", u64::from(profile.cpu_millicores) * 100))?;
             // Check that the kernel kill interface is available and writable
             // before launching any work. This group is still empty.
             fs::write(path.join("cgroup.kill"), "1")?;
@@ -81,7 +82,7 @@ impl Group {
             let _ = fs::remove_dir(&path);
             return Err(error);
         }
-        Ok(Self { path })
+        Ok(Self { path, created: Instant::now() })
     }
 
     pub(crate) fn cpu_usage_usec(&self) -> io::Result<u64> {
@@ -90,6 +91,46 @@ impl Group {
             .find_map(|line| line.strip_prefix("usage_usec "))
             .and_then(|value| value.parse().ok())
             .ok_or_else(|| io::Error::other("invalid cgroup CPU accounting"))
+    }
+
+    fn observation(&self) -> io::Result<ResourceObservation> {
+        let field = |file: &str, key: &str| {
+            fs::read_to_string(self.path.join(file)).ok().and_then(|s| {
+                s.lines().find_map(|line| {
+                    let (name, value) = line.split_once(' ')?;
+                    (name == key).then(|| value.parse::<u64>().ok()).flatten()
+                })
+            })
+        };
+        let pressure = |file: &str| {
+            fs::read_to_string(self.path.join(file)).ok().and_then(|s| {
+                s.lines().find(|line| line.starts_with("some "))?
+                    .split_ascii_whitespace().find_map(|word| word.strip_prefix("total=")?.parse::<u64>().ok())
+            })
+        };
+        let io_bytes = |key: &str| {
+            let stat = fs::read_to_string(self.path.join("io.stat")).ok()?;
+            let mut sum = 0u64;
+            let mut found = false;
+            for word in stat.split_ascii_whitespace() {
+                if let Some(value) = word.strip_prefix(key) {
+                    sum = sum.checked_add(value.parse::<u64>().ok()?)?;
+                    found = true;
+                }
+            }
+            found.then_some(sum)
+        };
+        Ok(ResourceObservation {
+            cpu_usec: self.cpu_usage_usec()?,
+            memory_peak_bytes: fs::read_to_string(self.path.join("memory.peak")).ok().and_then(|s| s.trim().parse().ok()),
+            io_read_bytes: io_bytes("rbytes="),
+            io_write_bytes: io_bytes("wbytes="),
+            oom_kills: field("memory.events", "oom_kill"),
+            cpu_throttled_usec: field("cpu.stat", "throttled_usec"),
+            cpu_pressure_some_usec: pressure("cpu.pressure"),
+            memory_pressure_some_usec: pressure("memory.pressure"),
+            wall_usec: self.created.elapsed().as_micros().min(u128::from(u64::MAX)) as u64,
+        })
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -106,6 +147,13 @@ impl Drop for Group {
         loop {
             match fs::read_to_string(self.path.join("cgroup.events")) {
                 Ok(events) if events.lines().any(|line| line == "populated 0") => {
+                    // Opt-in host diagnostics, numeric counters only; no paths or contents.
+                    if std::env::var_os("CHRONOS_RESOURCE_TELEMETRY").as_deref() == Some(std::ffi::OsStr::new("1")) {
+                        match self.observation() {
+                            Ok(o) => eprintln!("CHRONOS_RESOURCE {o:?}"),
+                            Err(_) => eprintln!("CHRONOS_RESOURCE unavailable"),
+                        }
+                    }
                     if let Err(error) = fs::remove_dir(&self.path) {
                         eprintln!("CHRONOS empty cgroup cleanup failed: {error}");
                     }
@@ -137,11 +185,11 @@ mod tests {
     fn kernel_policy_and_descendant_drain() {
         let parent = std::env::var_os("CHRONOS_CGROUP_PARENT").unwrap();
         let parent = validate_parent(Path::new(&parent)).unwrap();
-        let group = Group::create(&parent).unwrap();
+        let group = Group::create(&parent, crate::profiles::profile("csv")).unwrap();
         let path = group.path().to_owned();
         assert_eq!(
             fs::read_to_string(path.join("memory.max")).unwrap().trim(),
-            MEMORY_MAX.to_string()
+            (160u64 * 1024 * 1024).to_string()
         );
         assert_eq!(
             fs::read_to_string(path.join("memory.swap.max"))
@@ -151,11 +199,11 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(path.join("pids.max")).unwrap().trim(),
-            PIDS_MAX.to_string()
+            16.to_string()
         );
         assert_eq!(
             fs::read_to_string(path.join("cpu.max")).unwrap().trim(),
-            CPU_MAX
+            "100000 100000"
         );
         // Fixed trusted test fixture, never an application-supplied command.
         // Join before spawning a descendant; signal readiness via stdout.
@@ -177,6 +225,8 @@ mod tests {
         let members = fs::read_to_string(path.join("cgroup.procs")).unwrap();
         assert!(members.lines().count() >= 2);
         assert!(group.cpu_usage_usec().is_ok());
+        let observation = group.observation().unwrap();
+        assert!(observation.wall_usec > 0);
         assert!(recover_empty_groups(&parent).is_err());
         drop(group);
         assert!(!child.wait().unwrap().success());
