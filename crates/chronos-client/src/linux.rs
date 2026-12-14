@@ -485,6 +485,50 @@ mod tests {
         );
     }
     #[test]
+    fn typed_job_controls_and_terminal_cancellation() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let mut job = Job {
+            wire: Wire {
+                stream,
+                partial: Vec::new(),
+            },
+            id: "id".into(),
+            operation: Operation::Csv,
+            deadline: Instant::now() + Duration::from_secs(1),
+        };
+        job.request_status().unwrap();
+        let mut control = [0u8; 1];
+        peer.read_exact(&mut control).unwrap();
+        assert_eq!(control, [b'S']);
+        peer.write_all(b"PENDING id\n").unwrap();
+        assert_eq!(job.next_event().unwrap(), Event::Pending("id".into()));
+        job.cancel().unwrap();
+        peer.read_exact(&mut control).unwrap();
+        assert_eq!(control, [b'C']);
+        peer.write_all(b"CANCELLED id\n").unwrap();
+        assert_eq!(job.next_event().unwrap(), Event::Cancelled("id".into()));
+    }
+
+    #[test]
+    fn rejects_oversized_response_and_invalid_counts() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        let mut wire = Wire {
+            stream,
+            partial: Vec::new(),
+        };
+        peer.write_all(&[b'x'; MAX_LINE]).unwrap();
+        assert!(matches!(
+            wire.line(Instant::now() + Duration::from_secs(1)),
+            Err(Error::Protocol)
+        ));
+        assert!(parse_event("OK id mail 8 1 8 2 0", "id", Operation::Mail).is_err());
+        assert!(parse_event("OK id csv 8 100001 2 44", "id", Operation::Csv).is_err());
+    }
+
+    #[test]
     fn partial_line_survives_poll_deadline() {
         let (stream, mut peer) = UnixStream::pair().unwrap();
         stream
