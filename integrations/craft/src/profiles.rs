@@ -16,7 +16,10 @@ pub(crate) const STRICT_CAPABILITIES: BackendCapabilities = BackendCapabilities 
 pub(crate) fn profile(mode: &str) -> ResourceProfile {
     // Both currently supported operations intentionally retain the verified
     // default; distinct entries allow later measured policy differentiation.
-    assert!(matches!(mode, "csv" | "mail" | "probe"), "trusted operation registry");
+    assert!(
+        matches!(mode, "csv" | "mail" | "probe"),
+        "trusted operation registry"
+    );
     ResourceProfile {
         domain: ExecutionDomain::Offline,
         reservation_mib: 192,
