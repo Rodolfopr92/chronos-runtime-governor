@@ -123,6 +123,8 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     let state = monitor.snapshot().unwrap();
     assert_eq!(state.available_memory_mib, 512);
     assert_eq!(state.applications.len(), 2);
+    assert_eq!(monitor.admission_metrics().unwrap().waiting, 0);
+    assert!(grid_sdk.admission_metrics().is_err());
 
     let mut denied = open(directory, "gridcraft", &grid, "mail", b"");
     assert_eq!(line(&mut denied), "ERR operation\n");
@@ -230,6 +232,7 @@ fn separate_daemon_process_authenticates_and_profiles_two_clients() {
     }
     assert!(accepted);
     assert!(monitor.snapshot().unwrap().completed >= 5);
+    assert!(monitor.admission_metrics().unwrap().admitted >= 5);
 
     // A small mixed-client soak checks repeated release and re-admission.
     // This is not a throughput benchmark or proof against hostile input.
