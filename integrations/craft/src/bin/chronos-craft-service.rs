@@ -11,7 +11,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let worker = args.next().ok_or("missing installed worker path")?;
     let cgroup_parent = args.next().ok_or("missing delegated cgroup parent")?;
     let mut applications: Vec<_> = args.collect();
-    let supervised = applications.first().is_some_and(|arg| arg == "--supervised");
+    let supervised = applications
+        .first()
+        .is_some_and(|arg| arg == "--supervised");
     if supervised {
         applications.remove(0);
     }
