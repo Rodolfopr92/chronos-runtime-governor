@@ -25,6 +25,36 @@ pub(crate) fn validate_parent(parent: &Path) -> io::Result<PathBuf> {
     Ok(parent)
 }
 
+/// The parent is dedicated to one authority. On restart, remove only empty
+/// groups created by Chronos; a surviving worker is a startup failure.
+pub(crate) fn recover_empty_groups(parent: &Path) -> io::Result<()> {
+    let parent = validate_parent(parent)?;
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(suffix) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("chronos-"))
+        else {
+            continue;
+        };
+        if suffix.len() != 32 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        if !entry.file_type()?.is_dir() {
+            return Err(io::Error::other("unexpected worker group entry"));
+        }
+        let events = fs::read_to_string(entry.path().join("cgroup.events"))?;
+        if !events.lines().any(|line| line == "populated 0") {
+            return Err(io::Error::other(
+                "surviving worker group; supervisor cleanup required",
+            ));
+        }
+        fs::remove_dir(entry.path())?;
+    }
+    Ok(())
+}
+
 pub(crate) struct Group {
     path: PathBuf,
 }
