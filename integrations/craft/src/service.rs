@@ -45,6 +45,7 @@ impl LocalService {
         runtime: Handle,
         parent: &Path,
         worker: &Path,
+        cgroup_parent: &Path,
         applications: &[String],
     ) -> io::Result<Self> {
         if applications.is_empty() || applications.len() > 32 {
@@ -71,6 +72,7 @@ impl LocalService {
                     memory_budget_mb: 200,
                 },
                 worker,
+                cgroup_parent,
             )
             .map_err(|_| other("invalid application or sandbox unavailable"))?;
             let mut bytes = [0u8; 32];
