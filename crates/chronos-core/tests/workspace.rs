@@ -127,3 +127,91 @@ async fn panic_releases_budget_and_records_failure() {
     assert_eq!(runtime.capacity().available_memory_mb, 512);
     assert_eq!(governor.snapshot().await.total_failed, 1);
 }
+
+#[tokio::test]
+async fn returned_job_id_can_be_cancelled_immediately() {
+    let governor = Governor::default();
+    let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap();
+    let job = runtime
+        .submit(WorkspaceOperation::Indexing, 10, |token| async move {
+            token.cancelled().await;
+            Err::<(), _>(ChronosError::Cancelled)
+        })
+        .unwrap();
+    governor.cancel(job.id()).await.unwrap();
+    assert!(matches!(job.wait().await, Err(ChronosError::Cancelled)));
+    assert_eq!(governor.snapshot().await.total_cancelled, 1);
+}
+
+#[tokio::test]
+async fn aborted_legacy_observer_does_not_strand_job() {
+    let governor = Governor::default();
+    let worker = governor.clone();
+    let (started, ready) = oneshot::channel();
+    let observer = tokio::spawn(async move {
+        worker
+            .run_guarded(
+                chronos_core::WorkloadRequest::demo(
+                    "legacy",
+                    chronos_core::WorkloadClass::Heavy,
+                    0,
+                ),
+                async {
+                    started.send(()).unwrap();
+                    std::future::pending::<Result<(), ChronosError>>().await
+                },
+            )
+            .await
+    });
+    ready.await.unwrap();
+    observer.abort();
+    assert!(observer.await.unwrap_err().is_cancelled());
+    let snapshot = governor.snapshot().await;
+    assert_eq!(snapshot.heavy.available, 1);
+    assert_eq!(snapshot.heavy.running, 0);
+    assert_eq!(snapshot.total_cancelled, 1);
+    assert_eq!(snapshot.jobs[0].state, JobState::Cancelled);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_events_are_monotonic_and_terminal_once() {
+    let governor = Governor::default();
+    let mut events = governor.subscribe();
+    let mut submissions = Vec::new();
+    for _ in 0..32 {
+        let governor = governor.clone();
+        submissions.push(tokio::spawn(async move {
+            governor
+                .submit_cooperative(
+                    chronos_core::WorkloadRequest::demo(
+                        "event-test",
+                        chronos_core::WorkloadClass::Ingest,
+                        0,
+                    ),
+                    |_| async { Ok(()) },
+                )
+                .unwrap()
+                .wait()
+                .await
+                .unwrap();
+        }));
+    }
+    for submission in submissions {
+        submission.await.unwrap();
+    }
+    let mut per_job = std::collections::HashMap::new();
+    for sequence in 1..=96 {
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.sequence, sequence);
+        let states = per_job.entry(event.job.id).or_insert_with(Vec::new);
+        states.push(event.job.state);
+    }
+    assert_eq!(per_job.len(), 32);
+    for states in per_job.values() {
+        assert_eq!(
+            states,
+            &[JobState::Queued, JobState::Running, JobState::Completed]
+        );
+    }
+    assert_eq!(governor.snapshot().await.total_completed, 32);
+}
