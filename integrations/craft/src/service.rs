@@ -171,6 +171,7 @@ impl LocalService {
             .map_err(|_| other("sandbox startup probe failed"))?;
         let directory = tempfile::Builder::new()
             .prefix("chronos-")
+            .rand_bytes(6)
             .tempdir_in(&parent)?;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let governor = Governor::default();
@@ -478,4 +479,64 @@ fn session(
 pub fn connect(directory: &Path) -> io::Result<UnixStream> {
     let socket: PathBuf = directory.join("service.sock");
     UnixStream::connect(socket)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_credentials_use_safe_runtime_boundary() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let uid = effective_uid(runtime.handle()).unwrap();
+        let (local, mut peer) = UnixStream::pair().unwrap();
+        let (mut local, observed) = checked_peer(local, runtime.handle()).unwrap();
+        assert_eq!(observed, uid);
+        peer.write_all(b"x").unwrap();
+        let mut data = [0];
+        local.read_exact(&mut data).unwrap();
+        assert_eq!(data, [b'x']);
+    }
+
+    #[test]
+    fn discovery_recovery_rejects_path_escape() {
+        let parent = tempfile::tempdir().unwrap();
+        let record = parent.path().join("current");
+        std::fs::write(&record, "../outside\n").unwrap();
+        assert!(retire_discovery(parent.path(), &record).is_err());
+        assert!(record.exists());
+        let session = parent.path().join("chronos-abc123");
+        std::fs::create_dir(&session).unwrap();
+        std::fs::write(session.join("token"), "fixture").unwrap();
+        std::fs::write(&record, "chronos-abc123\n").unwrap();
+        retire_discovery(parent.path(), &record).unwrap();
+        assert!(!session.exists());
+        assert!(!record.exists());
+    }
+
+    #[test]
+    fn header_deadline_bounds_slow_peer() {
+        let (mut reader, _writer) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .unwrap();
+        let result = header(
+            &mut reader,
+            Instant::now() + Duration::from_millis(25),
+            &CancellationToken::new(),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn app_operation_scope_is_explicit() {
+        assert_eq!(
+            application_policy("gridcraft:csv").unwrap(),
+            ("gridcraft", true, false)
+        );
+        assert!(application_policy("gridcraft:exec").is_err());
+    }
 }
