@@ -99,6 +99,14 @@ jobs:
             "$(cat /tmp/chronos-test-path)" "$(cat /tmp/chronos-lib-path)"
       - name: Supervised active-worker crash recovery
         run: python3 scripts/test_supervised_crash.py
+      - name: Build same-profile direct benchmark examples
+        run: cargo build --locked --manifest-path integrations/craft/Cargo.toml --examples --bins
+      - name: Mixed application admission and measured kernel resources
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/benchmark_shared_craft.py"
 
   core-fast:
     runs-on: ubuntu-latest
