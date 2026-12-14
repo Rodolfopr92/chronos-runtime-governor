@@ -107,13 +107,9 @@ async fn database_benchmark(
     };
     let tracked = state
         .governor
-        .submit_cooperative(request, move |token| async move {
-            tauri::async_runtime::spawn_blocking(move || {
-                let _permit = permit;
-                health.benchmark_cancelable(iterations, &token)
-            })
-            .await
-            .map_err(|error| chronos_core::ChronosError::WorkloadFailed(error.to_string()))?
+        .submit_blocking(request, move |token| {
+            let _permit = permit;
+            health.benchmark_cancelable(iterations, &token)
         })
         .map_err(|error| error.to_string())?
         .wait()
@@ -137,18 +133,14 @@ where
     let request = WorkloadRequest::demo(label, WorkloadClass::Heavy, 0);
     let result = state
         .governor
-        .submit_cooperative(request, move |token| async move {
-            tauri::async_runtime::spawn_blocking(move || {
-                let _permit = permit;
-                if token.is_cancelled() {
-                    return Err(ChronosError::Cancelled);
-                }
-                // SQLite maintenance is not interruptible here. A completed
-                // side effect must not be reported as cancelled.
-                work(health)
-            })
-            .await
-            .map_err(|error| ChronosError::WorkloadFailed(error.to_string()))?
+        .submit_blocking(request, move |token| {
+            let _permit = permit;
+            if token.is_cancelled() {
+                return Err(ChronosError::Cancelled);
+            }
+            // SQLite maintenance is not interruptible here. A completed
+            // side effect must not be reported as cancelled.
+            work(health)
         })
         .map_err(|error| error.to_string())?
         .wait()
