@@ -28,6 +28,7 @@ struct Client {
     host: CraftHost,
     csv: bool,
     mail: bool,
+    monitor: bool,
     active: AtomicBool,
 }
 
@@ -53,6 +54,7 @@ pub struct LocalService {
     directory: tempfile::TempDir,
     clients: Arc<HashMap<String, Client>>,
     governor: Governor,
+    authority: WorkspaceRuntime,
     runtime: Handle,
     uid: u32,
     _discovery: Discovery,
@@ -122,12 +124,13 @@ fn retire_discovery(parent: &Path, path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
-fn application_policy(spec: &str) -> io::Result<(&str, bool, bool)> {
+fn application_policy(spec: &str) -> io::Result<(&str, bool, bool, bool)> {
     let (name, scope) = spec.split_once(':').unwrap_or((spec, "csv,mail"));
     match scope {
-        "csv" => Ok((name, true, false)),
-        "mail" => Ok((name, false, true)),
-        "csv,mail" | "mail,csv" => Ok((name, true, true)),
+        "csv" => Ok((name, true, false, false)),
+        "mail" => Ok((name, false, true, false)),
+        "csv,mail" | "mail,csv" => Ok((name, true, true, false)),
+        "monitor" => Ok((name, false, false, true)),
         _ => Err(other("invalid application operation scope")),
     }
 }
@@ -179,7 +182,7 @@ impl LocalService {
             .map_err(|_| other("workspace unavailable"))?;
         let mut clients = HashMap::new();
         for spec in applications {
-            let (name, csv, mail) = application_policy(spec)?;
+            let (name, csv, mail, monitor) = application_policy(spec)?;
             if clients.contains_key(name) {
                 return Err(other("duplicate application"));
             }
@@ -211,6 +214,7 @@ impl LocalService {
                     host,
                     csv,
                     mail,
+                    monitor,
                     active: AtomicBool::new(false),
                 },
             );
@@ -233,6 +237,7 @@ impl LocalService {
             directory,
             clients: Arc::new(clients),
             governor,
+            authority,
             runtime,
             uid,
             _discovery: discovery,
@@ -261,9 +266,18 @@ impl LocalService {
                     let uid = self.uid;
                     let clients = self.clients.clone();
                     let runtime = self.runtime.clone();
+                    let governor = self.governor.clone();
+                    let authority = self.authority.clone();
                     let stop = stop.clone();
                     match thread::Builder::new().spawn(move || {
-                        let _ = session(stream, &clients, &runtime, &stop, uid);
+                        let _ = session(
+                            stream,
+                            &clients,
+                            &runtime,
+                            &stop,
+                            uid,
+                            (&governor, &authority),
+                        );
                     }) {
                         Ok(handle) => sessions.push(handle),
                         Err(error) => break Err(error),
@@ -347,6 +361,7 @@ fn session(
     runtime: &Handle,
     stop: &CancellationToken,
     uid: u32,
+    control: (&Governor, &WorkspaceRuntime),
 ) -> io::Result<()> {
     let (mut stream, peer) = checked_peer(stream, runtime)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
@@ -368,6 +383,43 @@ fn session(
     };
     if !matches_secret(words[2], &client.secret) {
         return stream.write_all(b"ERR auth\n");
+    }
+    if words[3] == "caps" && words[4] == "0" {
+        return writeln!(
+            stream,
+            "CAPS 1{}{}{}",
+            if client.csv { " csv" } else { "" },
+            if client.mail { " mail" } else { "" },
+            if client.monitor { " monitor" } else { "" },
+        );
+    }
+    if words[3] == "monitor" && words[4] == "0" && client.monitor {
+        let snapshot = runtime.block_on(control.0.snapshot());
+        let capacity = control.1.capacity();
+        writeln!(
+            stream,
+            "STATE 1 {} {} {} {} {} {}",
+            capacity.available_slots,
+            capacity.available_memory_mb,
+            snapshot.total_completed,
+            snapshot.total_failed,
+            snapshot.total_cancelled,
+            snapshot.total_timed_out,
+        )?;
+        let mut apps: Vec<_> = clients.iter().filter(|(_, app)| !app.monitor).collect();
+        apps.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        for (name, app) in apps {
+            let capacity = app.host.capacity();
+            writeln!(
+                stream,
+                "APP {} {} {} {}",
+                name,
+                capacity.available_slots,
+                capacity.available_memory_mb,
+                u8::from(app.active.load(Ordering::Acquire)),
+            )?;
+        }
+        return stream.write_all(b"END\n");
     }
     let operation = match words[3] {
         "csv" if client.csv => Operation::ProfileCsv,
@@ -535,7 +587,7 @@ mod tests {
     fn app_operation_scope_is_explicit() {
         assert_eq!(
             application_policy("gridcraft:csv").unwrap(),
-            ("gridcraft", true, false)
+            ("gridcraft", true, false, false)
         );
         assert!(application_policy("gridcraft:exec").is_err());
     }
