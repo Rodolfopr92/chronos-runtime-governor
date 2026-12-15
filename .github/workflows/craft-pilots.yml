@@ -16,6 +16,7 @@ on:
       - 'scripts/test_strict_worker_recovery.py'
       - 'scripts/prepare_craft_pilot.py'
       - 'scripts/test_craft_pilots.py'
+      - '.github/workflows/ci.yml'
       - '.github/workflows/craft-pilots.yml'
 
 permissions:

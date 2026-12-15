@@ -115,7 +115,7 @@ jobs:
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
             --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
             --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
-            /bin/bash -c '"$1" --ignored --nocapture && "$2" --ignored --nocapture cgroup::tests::kernel_' _ \
+            /bin/bash -c '"$1" --ignored --nocapture && "$2" --ignored --nocapture --test-threads=1 cgroup::tests::kernel_' _ \
             "$(cat /tmp/chronos-test-path)" "$(cat /tmp/chronos-lib-path)"
       - name: Supervised active-worker crash recovery
         run: python3 scripts/test_supervised_crash.py
