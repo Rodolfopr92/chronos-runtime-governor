@@ -3,6 +3,16 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'scripts/test_craft_sandbox.sh'
+      - 'scripts/check_craft_pilot_lock.py'
+      - 'scripts/prepare_craft_pilot.py'
+      - 'scripts/verify_rust_pin.sh'
+      - 'integrations/office/**'
+      - 'integrations/craft/**'
+      - 'crates/**'
+      - 'rust-toolchain.toml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
       - 'integrations/craft/src/service.rs'
       - 'scripts/test_native_craft_soak.py'
       - '.github/workflows/strict-authority-latency.yml'

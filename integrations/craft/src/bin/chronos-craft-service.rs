@@ -17,11 +17,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if supervised {
         applications.remove(0);
     }
+    // Declare the authority first so the runtime also drops before it on
+    // unwind. The authority owns the singleton lock and discovery record.
+    let mut service;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let service = LocalService::bind(
+    service = LocalService::bind(
         runtime.handle().clone(),
         Path::new(&parent),
         Path::new(&worker),
@@ -48,7 +51,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("READY {}", service.directory().display());
     io::stdout().flush()?;
-    service.serve(stop)?;
+    let result = service.serve(stop);
+    // Incomplete drain is an error, but a started blocking task can still
+    // own a worker. Keep the singleton until Tokio's blocking work stops.
+    drop(runtime);
+    result?;
     Ok(())
 }
 

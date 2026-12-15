@@ -37,6 +37,7 @@ export class BrowserSimulation implements ChronosApi {
   runtime = "browser-simulation" as const;
   private jobs: JobSnapshot[] = [];
   private requests = new Map<string, WorkloadRequest>();
+  private timing = new Map<string, { queued: number; started: number | null }>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private waiters = new Map<string, (job: JobSnapshot) => void>();
   private completed = 4;
@@ -79,6 +80,7 @@ export class BrowserSimulation implements ChronosApi {
       startedAt: null, finishedAt: null, waitMs: null, runMs: null, error: null,
     };
     this.jobs.push(job);
+    this.timing.set(id, { queued: performance.now(), started: null });
     this.requests.set(id, { ...request });
     this.timers.set(id, setTimeout(() => {
       if (job.state === "queued") this.finish(job, "timed_out", "queue timeout");
@@ -94,17 +96,24 @@ export class BrowserSimulation implements ChronosApi {
   }
 
   private pump(className: WorkloadClass) {
-    const { capacity } = this.policy(className);
+    const { capacity, timeout } = this.policy(className);
     let running = this.jobs.filter((job) => job.class === className && job.state === "running").length;
     for (const job of this.jobs) {
       if (running >= capacity) break;
       if (job.class !== className || job.state !== "queued") continue;
       const request = this.requests.get(job.id);
-      if (!request) continue;
+      const timing = this.timing.get(job.id);
+      if (!request || !timing) continue;
+      const now = performance.now();
+      if (now - timing.queued >= timeout) {
+        this.finish(job, "timed_out", "queue timeout", false);
+        continue;
+      }
       this.clearTimer(job.id);
       job.state = "running";
       job.startedAt = new Date().toISOString();
-      job.waitMs = Date.now() - Date.parse(job.queuedAt);
+      timing.started = now;
+      job.waitMs = Math.floor(now - timing.queued);
       running += 1;
       this.timers.set(job.id, setTimeout(() => {
         this.finish(job, request.fail ? "failed" : "completed", request.fail ? "synthetic failure requested" : null);
@@ -112,13 +121,18 @@ export class BrowserSimulation implements ChronosApi {
     }
   }
 
-  private finish(job: JobSnapshot, state: "completed" | "failed" | "cancelled" | "timed_out", error: string | null) {
+  private finish(job: JobSnapshot, state: "completed" | "failed" | "cancelled" | "timed_out", error: string | null, pump = true) {
     if (job.state !== "queued" && job.state !== "running") return;
     this.clearTimer(job.id);
     job.state = state;
     job.finishedAt = new Date().toISOString();
-    job.waitMs ??= Date.now() - Date.parse(job.queuedAt);
-    if (job.startedAt) job.runMs = Date.now() - Date.parse(job.startedAt);
+    const timing = this.timing.get(job.id);
+    if (timing) {
+      const now = performance.now();
+      job.waitMs ??= Math.floor(now - timing.queued);
+      if (timing.started !== null) job.runMs = Math.floor(now - timing.started);
+      this.timing.delete(job.id);
+    }
     job.error = error;
     this.requests.delete(job.id);
     if (state === "completed") this.completed += 1;
@@ -135,7 +149,7 @@ export class BrowserSimulation implements ChronosApi {
       }
       return true;
     });
-    this.pump(job.class);
+    if (pump) this.pump(job.class);
   }
 
   async cancel(jobId: string): Promise<void> {

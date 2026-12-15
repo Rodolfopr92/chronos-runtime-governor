@@ -51,7 +51,7 @@ impl Drop for Discovery {
 }
 
 pub struct LocalService {
-    listener: UnixListener,
+    listener: Option<UnixListener>,
     directory: tempfile::TempDir,
     clients: Arc<HashMap<String, Client>>,
     governor: Governor,
@@ -249,7 +249,7 @@ impl LocalService {
         current.write_all(b"\n")?;
         current.persist(&discovery.path)?;
         Ok(Self {
-            listener,
+            listener: Some(listener),
             directory,
             clients: Arc::new(clients),
             governor,
@@ -265,14 +265,18 @@ impl LocalService {
     }
 
     /// The caller must drive the supplied Tokio runtime while serving.
-    pub fn serve(self, stop: CancellationToken) -> io::Result<()> {
+    pub fn serve(&mut self, stop: CancellationToken) -> io::Result<()> {
+        let listener = self
+            .listener
+            .take()
+            .ok_or_else(|| other("authority listener already closed"))?;
         let mut sessions: Vec<thread::JoinHandle<()>> = Vec::new();
         let result = loop {
             sessions.retain(|session| !session.is_finished());
             if stop.is_cancelled() {
                 break Ok(());
             }
-            match self.listener.accept() {
+            match listener.accept() {
                 Ok((mut stream, _)) => {
                     if sessions.len() >= MAX_SESSIONS {
                         let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -305,18 +309,23 @@ impl LocalService {
                 Err(error) => break Err(error),
             }
         };
+        // Stop accepting new connections immediately; the singleton remains
+        // owned by the service until its separately owned runtime has drained.
+        drop(listener);
         stop.cancel();
         self.governor.begin_shutdown();
         for session in sessions {
             let _ = session.join();
         }
-        if !self
-            .runtime
-            .block_on(self.governor.shutdown(Duration::from_secs(15)))
-        {
+        self.drain(Duration::from_secs(15))?;
+        result
+    }
+
+    fn drain(&self, timeout: Duration) -> io::Result<()> {
+        if !self.runtime.block_on(self.governor.shutdown(timeout)) {
             return Err(other("service drain incomplete"));
         }
-        result
+        Ok(())
     }
 }
 
@@ -705,6 +714,116 @@ pub fn connect(directory: &Path) -> io::Result<UnixStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a runner permitting Unix pathname socket bind"]
+    fn stopping_listener_keeps_discovery_lock_until_authority_drop() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir_in(parent.path()).unwrap();
+        let socket = directory.path().join("service.sock");
+        let current = parent.path().join("current");
+        std::fs::write(&current, b"test").unwrap();
+        let lock_path = parent.path().join("authority.lock");
+        let lock = File::create(&lock_path).unwrap();
+        lock.try_lock().unwrap();
+        let contender = OpenOptions::new().write(true).open(lock_path).unwrap();
+        let governor = Governor::default();
+        let mut service = LocalService {
+            listener: Some(UnixListener::bind(&socket).unwrap()),
+            directory,
+            clients: Arc::new(HashMap::new()),
+            authority: WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap(),
+            governor,
+            runtime: runtime.handle().clone(),
+            uid: effective_uid(runtime.handle()).unwrap(),
+            _discovery: Discovery {
+                path: current.clone(),
+                _lock: lock,
+            },
+        };
+        let stop = CancellationToken::new();
+        stop.cancel();
+        service.serve(stop).unwrap();
+        assert!(UnixStream::connect(socket).is_err());
+        assert!(contender.try_lock().is_err());
+        assert!(current.exists());
+        drop(runtime);
+        drop(service);
+        assert!(!current.exists());
+        contender.try_lock().unwrap();
+    }
+
+    #[test]
+    fn incomplete_drain_keeps_singleton_while_runtime_owns_worker() {
+        let parent = tempfile::tempdir().unwrap();
+        let lock_path = parent.path().join("authority.lock");
+        let current = parent.path().join("current");
+        std::fs::write(&current, b"test").unwrap();
+        let lock = File::create(&lock_path).unwrap();
+        lock.try_lock().unwrap();
+        let contender = OpenOptions::new().write(true).open(lock_path).unwrap();
+        let directory = tempfile::tempdir_in(parent.path()).unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (drain_tx, drain_rx) = std::sync::mpsc::channel();
+        let (incomplete_tx, incomplete_rx) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            let governor = Governor::default();
+            let service = LocalService {
+                listener: None,
+                directory,
+                clients: Arc::new(HashMap::new()),
+                authority: WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default())
+                    .unwrap(),
+                governor,
+                runtime: runtime.handle().clone(),
+                uid: 0,
+                _discovery: Discovery {
+                    path: current,
+                    _lock: lock,
+                },
+            };
+            let job = {
+                let _entered = runtime.enter();
+                service
+                    .authority
+                    .submit_blocking(chronos_core::WorkspaceOperation::Indexing, 1, move |_| {
+                        started_tx.send(()).unwrap();
+                        release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                        Ok(())
+                    })
+                    .unwrap()
+            };
+            drain_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert_eq!(
+                service
+                    .drain(Duration::from_millis(10))
+                    .unwrap_err()
+                    .to_string(),
+                "service drain incomplete"
+            );
+            incomplete_tx.send(()).unwrap();
+            drop(runtime);
+            drop(job);
+            drop(service);
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        drain_tx.send(()).unwrap();
+        incomplete_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(contender.try_lock().is_err());
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        contender.try_lock().unwrap();
+    }
 
     #[test]
     fn peer_credentials_use_safe_runtime_boundary() {

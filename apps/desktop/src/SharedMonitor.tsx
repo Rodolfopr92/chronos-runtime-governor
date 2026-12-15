@@ -14,6 +14,9 @@ interface SharedSnapshot {
   applications: { name: string; availableSlots: number; availableMemoryMib: number; sessionActive: boolean }[];
 }
 
+export const observationNow = () => performance.now();
+export const observationIsStale = (now: number, received: number) => now - received > 6000;
+
 export default function SharedMonitor() {
   const native = isTauri();
   const [supported, setSupported] = useState(false);
@@ -22,7 +25,7 @@ export default function SharedMonitor() {
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const generation = useRef(0);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(observationNow);
   const [restarted, setRestarted] = useState(false);
   const authority = useRef<string | null>(null);
   const received = useRef(0);
@@ -44,7 +47,7 @@ export default function SharedMonitor() {
       if (generation.current === epoch) {
         if (authority.current && value.generation !== authority.current) setRestarted(true);
         authority.current = value.generation;
-        received.current = Date.now();
+        received.current = observationNow();
         setNow(received.current);
         setSnapshot(value);
         setError(null);
@@ -63,7 +66,7 @@ export default function SharedMonitor() {
     const epoch = ++generation.current;
     void refresh(epoch);
     const timer = window.setInterval(() => {
-      setNow(Date.now());
+      setNow(observationNow());
       void refresh(epoch);
     }, 2000);
     return () => { ++generation.current; window.clearInterval(timer); };
@@ -85,7 +88,7 @@ export default function SharedMonitor() {
       {enabled && error && <span role="alert">{error}</span>}
       {enabled && snapshot && (
         <div>
-          <p>Last received: {new Date(snapshot.receivedAt).toLocaleTimeString()} · {error || now - received.current > 6000 ? "Stale observation" : "Recent observation"}</p>
+          <p>Last received: {new Date(snapshot.receivedAt).toLocaleTimeString()} · {error || observationIsStale(now, received.current) ? "Stale observation" : "Recent observation"}</p>
           {restarted && <p role="status">Authority restarted; counters belong to the new session.</p>}
           <p>{snapshot.availableSlots} global slots · {snapshot.availableMemoryMib} MiB admission capacity</p>
           <p>{snapshot.completed} completed · {snapshot.failed} failed · {snapshot.cancelled} cancelled · {snapshot.timedOut} timed out</p>

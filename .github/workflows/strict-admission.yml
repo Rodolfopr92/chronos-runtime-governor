@@ -8,6 +8,7 @@ on:
         default: false
   pull_request:
     paths:
+      - 'integrations/office/**'
       - 'Cargo.toml'
       - '**/Cargo.lock'
       - 'crates/**'

@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
       - 'crates/chronos-client/**'
       - 'crates/chronos-core/**'
       - 'integrations/craft/**'

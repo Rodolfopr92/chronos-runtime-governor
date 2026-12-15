@@ -6,6 +6,22 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+// Linux CFS minimum quota is 1 ms, with our fixed 100 ms period.
+// Keep this backend constraint out of the portable resource contract.
+const CPU_PERIOD_USEC: u64 = 100_000;
+const CPU_MIN_QUOTA_USEC: u64 = 1_000;
+
+fn linux_cpu_quota_usec(millicores: u32) -> io::Result<u64> {
+    let quota = u64::from(millicores) * CPU_PERIOD_USEC / 1_000;
+    if quota < CPU_MIN_QUOTA_USEC {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Linux worker CPU quota below 1 ms",
+        ));
+    }
+    Ok(quota)
+}
+
 pub(crate) fn validate_parent(parent: &Path) -> io::Result<PathBuf> {
     let parent = parent.canonicalize()?;
     let root = Path::new("/sys/fs/cgroup");
@@ -60,6 +76,7 @@ impl Group {
         profile
             .require(crate::profiles::STRICT_CAPABILITIES)
             .map_err(|_| io::Error::other("unsupported worker policy"))?;
+        let cpu_quota_usec = linux_cpu_quota_usec(profile.cpu_millicores)?;
         let mut random = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut random)?;
         let name = random
@@ -78,7 +95,7 @@ impl Group {
             fs::write(path.join("pids.max"), profile.max_tasks.to_string())?;
             fs::write(
                 path.join("cpu.max"),
-                format!("{} 100000", u64::from(profile.cpu_millicores) * 100),
+                format!("{cpu_quota_usec} {CPU_PERIOD_USEC}"),
             )?;
             // Check that the kernel kill interface is available and writable
             // before launching any work. This group is still empty.
@@ -221,6 +238,32 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn unrepresentable_cpu_quota_is_rejected_before_creating_group() {
+        let parent = tempfile::tempdir().unwrap();
+        let mut policy = crate::profiles::profile("csv");
+        for millicores in [1, 9] {
+            policy.cpu_millicores = millicores;
+            assert!(
+                policy.validate().is_ok(),
+                "portable contract remains independent"
+            );
+            let result = Group::create(parent.path(), policy);
+            let entries = fs::read_dir(parent.path()).unwrap().count();
+            // Avoid treating this regular filesystem as a delegated cgroup.
+            // It exists solely to observe whether validation was side-effect free.
+            if let Ok(mut group) = result {
+                group.drained = true;
+                panic!("unrepresentable quota reached filesystem; created {entries} group(s)");
+            }
+            assert_eq!(entries, 0);
+        }
+        policy.cpu_millicores = 10;
+        assert_eq!(linux_cpu_quota_usec(policy.cpu_millicores).unwrap(), 1000);
+        assert_eq!(linux_cpu_quota_usec(1000).unwrap(), 100000);
+        assert_eq!(linux_cpu_quota_usec(64000).unwrap(), 6400000);
+    }
 
     #[test]
     #[ignore = "requires delegated cgroup v2"]

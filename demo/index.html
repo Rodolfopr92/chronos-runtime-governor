@@ -30,7 +30,7 @@ function launch(cls,label,duration,memory,fail){
     return;
   }
   const job={id:crypto.randomUUID(),cls,label,duration,memory,fail,state:'queued',
-    queued:Date.now(),started:null,finished:null,error:null,timer:null};
+    queued:performance.now(),started:null,finished:null,error:null,timer:null};
   jobs.unshift(job);
   job.timer=setTimeout(()=>settle(job,'failed','queue deadline exceeded'),queueWaitMs);
   notice.textContent=label+' submitted to the browser simulation.';
@@ -42,7 +42,7 @@ function finish(job,state,error){
   clearTimeout(job.timer);
   job.timer=null;
   job.state=state;
-  job.finished=Date.now();
+  job.finished=performance.now();
   job.error=error;
   if(state==='failed')failed++;
   else if(state==='cancelled')cancelled++;
@@ -60,14 +60,14 @@ function settle(job,state,error){
 function drain(cls){
   let available=caps[cls]-jobs.filter(job=>job.cls===cls&&job.state==='running').length;
   for(const job of jobs.filter(job=>job.cls===cls&&job.state==='queued').reverse()){
-    if(Date.now()-job.queued>=queueWaitMs){
+    if(performance.now()-job.queued>=queueWaitMs){
       finish(job,'failed','queue deadline exceeded');
       continue;
     }
     if(available===0)break;
     clearTimeout(job.timer);
     job.state='running';
-    job.started=Date.now();
+    job.started=performance.now();
     available--;
     job.timer=setTimeout(()=>settle(job,job.fail?'failed':'completed',
       job.fail?'synthetic failure requested':null),job.duration);
@@ -80,6 +80,6 @@ function cancelJob(jobId){
   notice.textContent=job.label+' cancelled.';
 }
 function burst(){launch('heavy','Heavy burst 1',3800,420,false);launch('heavy','Heavy burst 2',2400,360,false);launch('ingest','Ingest burst 1',3600,300,false);launch('ingest','Ingest burst 2',3600,300,false);launch('ingest','Ingest burst 3',2200,260,false)}
-function render(){for(const cls of ['heavy','ingest']){const running=jobs.filter(j=>j.cls===cls&&j.state==='running').length,queued=jobs.filter(j=>j.cls===cls&&j.state==='queued').length,avail=caps[cls]-running;document.getElementById(cls+'Count').textContent=avail+'/'+caps[cls];document.getElementById(cls+'Meter').style.width=(running/caps[cls]*100)+'%';document.getElementById(cls+'Detail').textContent=running+' running · '+queued+' queued';if(cls==='heavy')heavyAvail.textContent=avail+'/'+caps[cls]}const active=jobs.filter(j=>j.state==='running'||j.state==='queued').length;jobSummary.textContent=active+' active · '+completed+' completed · '+failed+' failed · '+cancelled+' cancelled';jobRows.innerHTML=jobs.map(j=>`<div class="job"><span><b>${j.label}</b><small>${j.id.slice(0,8)} · ${j.memory} MB hint</small></span><span>${j.cls.toUpperCase()}</span><span><i class="dot ${j.state}"></i>${j.state.toUpperCase()}</span><span>${j.started?j.started-j.queued+' ms':'—'}</span><span>${j.finished&&j.started?j.finished-j.started+' ms':'—'}</span><span>${j.state==='queued'||j.state==='running'?`<button class="cancel" onclick="cancelJob('${j.id}')">CANCEL</button>`:`<small>${j.error||'closed'}</small>`}</span></div>`).join('')}
-setInterval(()=>{const wave=(Math.sin(Date.now()/1200)+1)/2;cpu.textContent=(18+wave*34).toFixed(1)+'%';ram.textContent=(6.2+wave*1.4).toFixed(2)+' GB';rss.textContent=(118+wave*28).toFixed(0)+' MB'},500);render();
+function render(){for(const cls of ['heavy','ingest']){const running=jobs.filter(j=>j.cls===cls&&j.state==='running').length,queued=jobs.filter(j=>j.cls===cls&&j.state==='queued').length,avail=caps[cls]-running;document.getElementById(cls+'Count').textContent=avail+'/'+caps[cls];document.getElementById(cls+'Meter').style.width=(running/caps[cls]*100)+'%';document.getElementById(cls+'Detail').textContent=running+' running · '+queued+' queued';if(cls==='heavy')heavyAvail.textContent=avail+'/'+caps[cls]}const active=jobs.filter(j=>j.state==='running'||j.state==='queued').length;jobSummary.textContent=active+' active · '+completed+' completed · '+failed+' failed · '+cancelled+' cancelled';jobRows.innerHTML=jobs.map(j=>`<div class="job"><span><b>${j.label}</b><small>${j.id.slice(0,8)} · ${j.memory} MB hint</small></span><span>${j.cls.toUpperCase()}</span><span><i class="dot ${j.state}"></i>${j.state.toUpperCase()}</span><span>${j.started!==null?Math.floor(j.started-j.queued)+' ms':'—'}</span><span>${j.finished!==null&&j.started!==null?Math.floor(j.finished-j.started)+' ms':'—'}</span><span>${j.state==='queued'||j.state==='running'?`<button class="cancel" onclick="cancelJob('${j.id}')">CANCEL</button>`:`<small>${j.error||'closed'}</small>`}</span></div>`).join('')}
+setInterval(()=>{const wave=(Math.sin(performance.now()/1200)+1)/2;cpu.textContent=(18+wave*34).toFixed(1)+'%';ram.textContent=(6.2+wave*1.4).toFixed(2)+' GB';rss.textContent=(118+wave*28).toFixed(0)+' MB'},500);render();
 </script></body></html>

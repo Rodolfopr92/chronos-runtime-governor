@@ -1,0 +1,203 @@
+path	category	language	bytes	physical	code	comment	blank
+.github/workflows/ci.yml	CI	YAML	8178	162	150	0	12
+.github/workflows/craft-pilots.yml	CI	YAML	11854	196	190	2	4
+.github/workflows/dependency-evidence.yml	CI	YAML	3134	77	73	1	3
+.github/workflows/matched-latency.yml	CI	YAML	4476	88	84	2	2
+.github/workflows/native-shared-monitor.yml	CI	YAML	2895	62	58	1	3
+.github/workflows/rust-compatibility.yml	CI	YAML	1334	35	35	0	0
+.github/workflows/strict-admission.yml	CI	YAML	2913	64	64	0	0
+.github/workflows/strict-authority-latency.yml	CI	YAML	3877	80	75	2	3
+.github/workflows/strict-office.yml	CI	YAML	1911	43	43	0	0
+.github/workflows/verify-baseline-evidence.yml	CI	YAML	1090	35	32	0	3
+.gitignore	configuration	unclassified	245	28	-	-	-
+.repomixignore	configuration	unclassified	100	8	-	-	-
+CHANGELOG.md	documentation/assets	Markdown	652	14	12	0	2
+Cargo.lock	lockfile	unclassified	115977	4766	-	-	-
+Cargo.toml	configuration	TOML	641	25	23	0	2
+FINALIZATION-MANIFEST.json	generated/manifest	JSON	2958	97	97	0	0
+LICENSE.md	documentation/assets	Markdown	358	6	4	0	2
+MANIFEST.json	generated/manifest	JSON	7138	242	242	0	0
+README.md	documentation/assets	Markdown	4863	111	81	0	30
+SECURITY.md	documentation/assets	Markdown	420	7	4	0	3
+SHA256SUMS.txt	generated/manifest	Text	4380	48	48	0	0
+VALIDATION.md	documentation/assets	Markdown	1206	31	24	0	7
+apps/desktop/index.html	production/demo source	HTML	361	13	13	0	0
+apps/desktop/package.json	configuration	JSON	592	27	27	0	0
+apps/desktop/src-tauri/Cargo.toml	configuration	TOML	742	31	27	0	4
+apps/desktop/src-tauri/build.rs	production/demo source	Rust	40	3	3	0	0
+apps/desktop/src-tauri/capabilities/default.json	configuration	JSON	213	7	7	0	0
+apps/desktop/src-tauri/gen/schemas/acl-manifests.json	generated/manifest	JSON	66420	1	1	0	0
+apps/desktop/src-tauri/gen/schemas/capabilities.json	generated/manifest	JSON	169	1	1	0	0
+apps/desktop/src-tauri/gen/schemas/desktop-schema.json	generated/manifest	JSON	116888	2310	2310	0	0
+apps/desktop/src-tauri/gen/schemas/linux-schema.json	generated/manifest	JSON	116888	2310	2310	0	0
+apps/desktop/src-tauri/icons/128x128.png	configuration	unclassified	13382	-	-	-	-
+apps/desktop/src-tauri/icons/128x128@2x.png	configuration	unclassified	30888	-	-	-	-
+apps/desktop/src-tauri/icons/32x32.png	configuration	unclassified	2289	-	-	-	-
+apps/desktop/src-tauri/icons/icon.icns	configuration	unclassified	327895	-	-	-	-
+apps/desktop/src-tauri/icons/icon.ico	configuration	unclassified	59952	-	-	-	-
+apps/desktop/src-tauri/icons/icon.png	configuration	unclassified	38729	-	-	-	-
+apps/desktop/src-tauri/src/lib.rs	production/demo source	Rust	14049	406	375	12	19
+apps/desktop/src-tauri/src/main.rs	production/demo source	Rust	46	3	3	0	0
+apps/desktop/src-tauri/tauri.conf.json	configuration	JSON	1158	42	42	0	0
+apps/desktop/src/App.test.ts	standalone tests	TypeScript	3229	69	63	0	6
+apps/desktop/src/App.tsx	production/demo source	TypeScript	15040	262	234	1	27
+apps/desktop/src/SharedMonitor.tsx	production/demo source	TypeScript	4694	102	94	2	6
+apps/desktop/src/api.ts	production/demo source	TypeScript	7703	194	179	0	15
+apps/desktop/src/main.tsx	production/demo source	TypeScript	238	10	9	0	1
+apps/desktop/src/styles.css	production/demo source	CSS	8033	99	99	0	0
+apps/desktop/src/types.ts	production/demo source	TypeScript	1859	88	79	0	9
+apps/desktop/tsconfig.app.json	configuration	JSON	652	30	30	0	0
+apps/desktop/tsconfig.json	configuration	JSON	139	11	11	0	0
+apps/desktop/tsconfig.node.json	configuration	JSON	382	20	20	0	0
+apps/desktop/vite.config.ts	production/demo source	TypeScript	389	16	14	0	2
+crates/chronos-client/Cargo.toml	configuration	TOML	302	15	12	0	3
+crates/chronos-client/examples/limit_details.rs	examples/pilots	Rust	8572	201	194	2	5
+crates/chronos-client/src/lib.rs	production/demo source	Rust	4790	197	174	5	18
+crates/chronos-client/src/linux.rs	production/demo source	Rust	35491	1014	937	28	49
+crates/chronos-core/Cargo.toml	configuration	TOML	649	24	22	0	2
+crates/chronos-core/examples/workspace.rs	examples/pilots	Rust	1195	30	27	2	1
+crates/chronos-core/src/config.rs	production/demo source	Rust	907	39	35	0	4
+crates/chronos-core/src/error.rs	production/demo source	Rust	812	33	23	0	10
+crates/chronos-core/src/governor.rs	production/demo source	Rust	33954	1012	917	34	61
+crates/chronos-core/src/health.rs	production/demo source	Rust	18838	522	479	5	38
+crates/chronos-core/src/lib.rs	production/demo source	Rust	895	26	18	5	3
+crates/chronos-core/src/policy.rs	production/demo source	Rust	5322	154	136	8	10
+crates/chronos-core/src/sampler.rs	production/demo source	Rust	8666	247	224	6	17
+crates/chronos-core/src/workspace.rs	production/demo source	Rust	19991	610	550	19	41
+crates/chronos-core/tests/fair_admission.rs	standalone tests	Rust	4997	155	151	0	4
+crates/chronos-core/tests/lifecycle.rs	standalone tests	Rust	5111	133	127	1	5
+crates/chronos-core/tests/release_admission.rs	standalone tests	Rust	5470	153	146	1	6
+crates/chronos-core/tests/sqlite_enospc.rs	standalone tests	Rust	7080	203	191	0	12
+crates/chronos-core/tests/sqlite_runtime_version.rs	standalone tests	Rust	553	14	14	0	0
+crates/chronos-core/tests/workspace.rs	standalone tests	Rust	12910	378	364	0	14
+demo/index.html	production/demo source	HTML	13646	85	85	0	0
+deploy/chronos-craft.service	production/demo source	unclassified	656	23	-	-	-
+deploy/launch-supervised.sh	production/demo source	Bourne Shell	780	19	17	2	0
+docs/ARCHITECTURE.md	documentation/assets	Markdown	987	24	20	0	4
+docs/CONCURRENCY_MODEL.md	documentation/assets	Markdown	900	24	13	0	11
+docs/CORE_STABILIZATION.md	documentation/assets	Markdown	5107	32	26	0	6
+docs/CRAFT_CONSUMER_CONTRACT.md	documentation/assets	Markdown	3484	37	27	0	10
+docs/CRAFT_ECOSYSTEM_INTEGRATION.md	documentation/assets	Markdown	10405	56	39	0	17
+docs/CRAFT_SHARED_AUTHORITY.md	documentation/assets	Markdown	10226	58	39	0	19
+docs/DECISIONS.md	documentation/assets	Markdown	934	21	11	0	10
+docs/DOUBLE_REVIEW_2026-12-14.md	documentation/assets	Markdown	10050	63	48	0	15
+docs/EXTRACTION_NOTES.md	documentation/assets	Markdown	594	15	11	0	4
+docs/FINALIZATION-V3.md	documentation/assets	Markdown	577	12	9	0	3
+docs/HIGH_PRIORITY_RUNTIME_2026-12-14.md	documentation/assets	Markdown	7030	62	47	0	15
+docs/NEXT_THREE_CRITICAL_STEPS.md	documentation/assets	Markdown	9072	69	43	0	26
+docs/PORTFOLIO_GUIDE.md	documentation/assets	Markdown	962	36	24	0	12
+docs/PROFILE_CARD.md	documentation/assets	Markdown	419	9	5	0	4
+docs/RELEASE_TEST_PLAN.md	documentation/assets	Markdown	6656	54	44	0	10
+docs/RELEASE_TEST_RESULTS_2026-12-14.md	documentation/assets	Markdown	5045	35	24	0	11
+docs/ROADMAP.md	documentation/assets	Markdown	985	34	26	0	8
+docs/RUNTIME_SYSTEM_MAP.md	documentation/assets	Markdown	9634	86	70	0	16
+docs/SOURCE_AUDIT.md	documentation/assets	Markdown	835	13	10	0	3
+docs/STEP1_NATIVE_AUTHORITY_HARDENING.md	documentation/assets	Markdown	11708	42	30	0	12
+docs/STEP2_CRAFT_CLIENT_INTEGRATION.md	documentation/assets	Markdown	10701	59	40	0	19
+docs/STEP2_IMPLEMENTATION_REVIEW.md	documentation/assets	Markdown	10083	53	37	0	16
+docs/STEP2_PROTOCOL_CORRECTIONS.md	documentation/assets	Markdown	8609	41	28	0	13
+docs/STEP3_HETEROGENEOUS_GOVERNANCE.md	documentation/assets	Markdown	12980	56	37	0	19
+docs/TYPESCRIPT-FINALIZATION-V4.md	documentation/assets	Markdown	525	13	9	0	4
+docs/WORKSPACE_ECOSYSTEM.md	documentation/assets	Markdown	9749	75	52	0	23
+docs/WORKSPACE_REVIEW.md	documentation/assets	Markdown	8376	48	42	0	6
+docs/WORKSPACE_RUNTIME.md	documentation/assets	Markdown	2611	27	21	0	6
+docs/assets/chronos-hero.svg	documentation/assets	SVG	2166	10	10	0	0
+docs/assets/chronos-mark-512.png	documentation/assets	unclassified	40589	-	-	-	-
+docs/assets/chronos-mark.svg	documentation/assets	SVG	1437	16	16	0	0
+docs/assets/dashboard.png	documentation/assets	unclassified	122911	-	-	-	-
+docs/research/ARCHITECTURAL_DECISIONS.md	documentation/assets	Markdown	1041	6	5	0	1
+docs/research/AUTHORITY_PHASE_LATENCY.md	documentation/assets	Markdown	2778	13	7	0	6
+docs/research/CAPACITY_RECLAMATION_CLIENT_RACE.md	documentation/assets	Markdown	1455	7	4	0	3
+docs/research/CLIENT_LIFECYCLE_RESEARCH.md	documentation/assets	Markdown	6948	36	25	0	11
+docs/research/CRAFT_WORKLOAD_DISCOVERY.md	documentation/assets	Markdown	2720	12	9	0	3
+docs/research/DEPENDENCY_SECURITY_TRIAGE.md	documentation/assets	Markdown	14140	63	47	0	16
+docs/research/FINAL_RND_REPORT.md	documentation/assets	Markdown	4871	23	16	0	7
+docs/research/FUTURE_BACKEND_BOUNDARIES.md	documentation/assets	Markdown	4846	27	22	0	5
+docs/research/HETEROGENEOUS_BACKEND_RESEARCH.md	documentation/assets	Markdown	2441	14	11	0	3
+docs/research/INDEPENDENT_REVIEW_PACKAGE.md	documentation/assets	Markdown	2068	17	11	0	6
+docs/research/NATIVE_OBSERVABILITY.md	documentation/assets	Markdown	2745	11	6	0	5
+docs/research/RESEARCH_PROGRAM.md	documentation/assets	Markdown	1154	10	7	0	3
+docs/research/RESOURCE_FAILURE_ATTRIBUTION.md	documentation/assets	Markdown	8211	75	58	0	17
+docs/research/SCHEDULING_EXPERIMENT_RESULTS.md	documentation/assets	Markdown	4635	28	18	0	10
+docs/research/SCHEDULING_RESEARCH.md	documentation/assets	Markdown	5377	30	20	0	10
+docs/research/SDK_LIMIT_DETAILS_CONSUMER.md	documentation/assets	Markdown	1374	13	8	0	5
+docs/research/STORAGE_FAILURE_RESEARCH.md	documentation/assets	Markdown	1633	7	4	0	3
+docs/research/THREAT_MODEL.md	documentation/assets	Markdown	1898	13	10	0	3
+docs/research/dependency-scan-summary.json	historical evidence	JSON	11875	491	491	0	0
+docs/research/scheduling-model.json	historical evidence	JSON	83690	4047	4047	0	0
+docs/verification/CRAFT_LOST_TERMINAL.md	documentation/assets	Markdown	1929	9	5	0	4
+docs/verification/FAILURE_INJECTION_RESULTS.md	documentation/assets	Markdown	3110	10	8	0	2
+docs/verification/FINAL_ACCEPTANCE_REPORT.md	documentation/assets	Markdown	3285	15	8	0	7
+docs/verification/FINAL_NATIVE_CORRECTION.md	documentation/assets	Markdown	2659	10	8	0	2
+docs/verification/FINAL_VERIFICATION_PLAN.md	documentation/assets	Markdown	2029	21	17	0	4
+docs/verification/FOCUSED_CORRECTIONS.md	documentation/assets	Markdown	2931	12	10	0	2
+docs/verification/NATIVE_BASELINE_INCREMENT.md	documentation/assets	Markdown	5241	27	19	0	8
+docs/verification/NATIVE_DESKTOP_VERIFICATION.md	documentation/assets	Markdown	1258	7	4	0	3
+docs/verification/REGRESSION_AND_CORRECTIONS.md	documentation/assets	Markdown	2407	13	9	0	4
+docs/verification/SECURITY_REVIEW.md	documentation/assets	Markdown	2803	12	10	0	2
+docs/verification/STRICT_OFFICE_PHASE_C.md	documentation/assets	Markdown	1793	7	4	0	3
+docs/verification/STRICT_SERVICE_SOAK_RESULTS.md	documentation/assets	Markdown	2025	9	5	0	4
+docs/verification/TEST_EXECUTION_MATRIX.md	documentation/assets	Markdown	6702	35	29	0	6
+docs/verification/baseline-2582be9.json	historical evidence	JSON	8965	386	386	0	0
+docs/verification/process-limits.json	historical evidence	JSON	250	1	1	0	0
+integrations/craft/.gitignore	configuration	unclassified	9	1	-	-	-
+integrations/craft/Cargo.lock	lockfile	unclassified	30670	1185	-	-	-
+integrations/craft/Cargo.toml	configuration	TOML	903	26	21	1	4
+integrations/craft/README.md	documentation/assets	Markdown	3034	28	15	0	13
+integrations/craft/examples/mail_profile.rs	examples/pilots	Rust	805	20	19	0	1
+integrations/craft/examples/profile.rs	examples/pilots	Rust	804	19	18	0	1
+integrations/craft/fixtures/sample.csv	verification scripts/fixtures	CSV	83	4	4	0	0
+integrations/craft/fixtures/sample.eml	verification scripts/fixtures	unclassified	384	17	-	-	-
+integrations/craft/fixtures/strict_resource_faults.rs	verification scripts/fixtures	Rust	5939	164	152	4	8
+integrations/craft/pilots/profile.rs	examples/pilots	Rust	2898	73	69	3	1
+integrations/craft/src/bin/chronos-craft-client.rs	production/demo source	Rust	2778	83	80	1	2
+integrations/craft/src/bin/chronos-craft-service.rs	production/demo source	Rust	1979	59	55	2	2
+integrations/craft/src/bin/chronos-craft-worker.rs	production/demo source	Rust	3637	100	95	2	3
+integrations/craft/src/cgroup.rs	production/demo source	Rust	14889	365	338	14	13
+integrations/craft/src/host.rs	production/demo source	Rust	6474	197	168	12	17
+integrations/craft/src/isolated.rs	production/demo source	Rust	22720	671	624	21	26
+integrations/craft/src/lib.rs	production/demo source	Rust	6153	192	166	9	17
+integrations/craft/src/mime.rs	production/demo source	Rust	5937	173	158	6	9
+integrations/craft/src/profiles.rs	production/demo source	Rust	1430	36	29	5	2
+integrations/craft/src/service.rs	production/demo source	Rust	28351	763	716	21	26
+integrations/craft/tests/host.rs	standalone tests	Rust	3421	105	102	0	3
+integrations/craft/tests/isolated.rs	standalone tests	Rust	1194	36	35	0	1
+integrations/craft/tests/release_recovery.rs	standalone tests	Rust	8018	215	204	2	9
+integrations/craft/tests/service.rs	standalone tests	Rust	14825	366	333	15	18
+integrations/office/Cargo.lock	lockfile	unclassified	9268	355	-	-	-
+integrations/office/Cargo.toml	configuration	TOML	408	15	13	0	2
+integrations/office/README.md	documentation/assets	Markdown	2467	9	5	0	4
+integrations/office/src/lib.rs	production/demo source	Rust	14980	447	423	5	19
+package-lock.json	lockfile	JSON	79250	2335	2335	0	0
+package.json	configuration	JSON	632	18	18	0	0
+repomix.config.json	configuration	JSON	344	20	20	0	0
+rust-toolchain.toml	configuration	TOML	87	4	4	0	0
+scripts/benchmark_craft.py	verification scripts/fixtures	Python	3313	84	76	1	7
+scripts/benchmark_shared_craft.py	verification scripts/fixtures	Python	6694	141	122	5	14
+scripts/check_craft_pilot_lock.py	verification scripts/fixtures	Python	2103	54	46	2	6
+scripts/check_demo_inline_js.py	verification scripts/fixtures	Python	1036	46	37	0	9
+scripts/experiments/phase_f_matched_latency.py	verification scripts/fixtures	Python	4996	100	88	1	11
+scripts/experiments/simulate_workspace_admission.mjs	verification scripts/fixtures	JavaScript	5113	100	99	1	0
+scripts/prepare_craft_pilot.py	verification scripts/fixtures	Python	2898	68	49	12	7
+scripts/publish-one-command.sh	verification scripts/fixtures	Bourne Shell	660	27	21	0	6
+scripts/reconcile_chronos_baseline.py	verification scripts/fixtures	Python	4403	71	65	2	4
+scripts/report_monitor_environment.sh	verification scripts/fixtures	Bourne Shell	1898	42	39	3	0
+scripts/run_sqlite_enospc.sh	verification scripts/fixtures	Bourne Shell	880	20	19	1	0
+scripts/smoke_native_linux.py	verification scripts/fixtures	Python	4268	102	89	2	11
+scripts/smoke_native_workloads.py	verification scripts/fixtures	Python	3588	95	81	1	13
+scripts/test_craft_client_lifecycle.py	verification scripts/fixtures	Python	8685	171	153	5	13
+scripts/test_craft_lost_terminal.py	verification scripts/fixtures	Python	8042	155	121	23	11
+scripts/test_craft_pilots.py	verification scripts/fixtures	Python	2792	67	59	3	5
+scripts/test_craft_sandbox.sh	verification scripts/fixtures	Bourne Shell	541	14	13	1	0
+scripts/test_craft_upload_enospc.py	verification scripts/fixtures	Python	8595	168	151	8	9
+scripts/test_demo_scheduler.mjs	verification scripts/fixtures	JavaScript	3427	84	79	0	5
+scripts/test_native_craft_soak.py	verification scripts/fixtures	Python	22269	415	380	6	29
+scripts/test_native_shared_monitor.py	verification scripts/fixtures	Python	12044	243	209	14	20
+scripts/test_process_limits.py	verification scripts/fixtures	Python	1976	51	41	5	5
+scripts/test_strict_fifo_contention.py	verification scripts/fixtures	Python	7725	156	137	13	6
+scripts/test_strict_office_contention.py	verification scripts/fixtures	Python	10385	206	189	6	11
+scripts/test_strict_profile_limits.py	verification scripts/fixtures	Python	17959	315	287	5	23
+scripts/test_strict_worker_recovery.py	verification scripts/fixtures	Python	17212	334	301	5	28
+scripts/test_supervised_crash.py	verification scripts/fixtures	Python	5783	146	122	8	16
+scripts/validate_repository.py	verification scripts/fixtures	Python	1777	67	53	2	12
+scripts/verify_rust_pin.sh	verification scripts/fixtures	Bourne Shell	648	21	20	0	1

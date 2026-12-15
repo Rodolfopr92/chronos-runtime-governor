@@ -2,6 +2,7 @@ name: Chronos minimum Rust compatibility
 on:
   pull_request:
     paths:
+      - 'rust-toolchain.toml'
       - 'apps/desktop/src-tauri/**'
       - 'crates/**'
       - 'integrations/craft/**'

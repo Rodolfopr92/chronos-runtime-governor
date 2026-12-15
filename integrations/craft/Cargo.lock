@@ -86,6 +86,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "sysinfo",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",

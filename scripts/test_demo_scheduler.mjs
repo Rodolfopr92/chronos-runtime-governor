@@ -8,7 +8,7 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function demo() {
   const elements = new Map(), timers = new Map();
-  let now = 1000, serial = 0;
+  let now = 1000, wallOffset = 0, serial = 0;
   const element = key => {
     if (!elements.has(key)) elements.set(key, {style: {}});
     return elements.get(key);
@@ -17,7 +17,8 @@ function demo() {
     document: {getElementById: element},
     ...Object.fromEntries(['notice', 'cpu', 'ram', 'rss', 'heavyAvail', 'jobSummary', 'jobRows'].map(k => [k, element(k)])),
     crypto: {randomUUID: () => `job-${++serial}`},
-    Date: {now: () => now},
+    Date: {now: () => now + wallOffset},
+    performance: {now: () => now},
     setTimeout(fn, delay) {
       const id = ++serial;
       timers.set(id, {fn, due: now + delay});
@@ -39,7 +40,7 @@ function demo() {
     }
     now = target;
   }
-  return {run, advance, timers, element};
+  return {run, advance, timers, element, delayCallbacks: ms => { now += ms; }, shiftWall: ms => { wallOffset += ms; }};
 }
 
 test('limits waiting jobs, times them out, and leaves no orphan timers', () => {
@@ -81,4 +82,71 @@ test('independent classes keep their slots and terminal history remains bounded'
   assert.equal(run('jobs.length'), 13); // 12 retained terminals plus active heavy job.
   assert.match(element('jobRows').innerHTML, /hold/);
   assert.equal(timers.size, 1);
+});
+
+test('wall-clock jumps do not expire a live waiter or distort elapsed durations', () => {
+  const {run, advance, shiftWall} = demo();
+  run("launch('heavy','a',30000,1,false); launch('heavy','b',1000,1,false)");
+  advance(10);
+  shiftWall(100000);
+  run("cancelJob(jobs.find(j=>j.label==='a').id)");
+  assert.equal(run("jobs.find(j=>j.label==='b').state"), 'running');
+  shiftWall(-300000);
+  advance(1000);
+  assert.equal(run("jobs.find(j=>j.label==='b').finished-jobs.find(j=>j.label==='b').started"), 1000);
+});
+
+test('an exact deadline wins even when its timer callback has not run', () => {
+  const {run, delayCallbacks, timers} = demo();
+  run("launch('heavy','hold',30000,1,false); launch('heavy','waiting',1000,1,false)");
+  delayCallbacks(15000);
+  run("cancelJob(jobs.find(j=>j.label==='hold').id)");
+  assert.equal(run("jobs.find(j=>j.label==='waiting').error"), 'queue deadline exceeded');
+  assert.equal(timers.size, 0);
+});
+
+test('seeded workload traces preserve bounded slots, FIFO and terminal uniqueness', () => {
+  for (const seed of [1, 5, 23, 55, 127, 65537, 190019, 0x9767ba]) {
+    const {run, advance, timers} = demo();
+    let rng = seed;
+    const next = n => {
+      rng ^= rng << 13;
+      rng ^= rng >>> 17;
+      rng ^= rng << 5;
+      return (rng >>> 0) % n;
+    };
+    const terminals = new Map();
+    for (let step = 0; step < 180; step++) {
+      const context = `seed=${seed} step=${step}`;
+      switch (next(4)) {
+        case 0:
+        case 1:
+          run(`launch('${next(2) ? "heavy" : "ingest"}','p${step}',${1 + next(1000)},1,false)`);
+          break;
+        case 2: {
+          const jobs = run("jobs.filter(j=>j.state==='running'||j.state==='queued').map(j=>j.id)");
+          if (jobs.length) run(`cancelJob(${JSON.stringify(jobs[next(jobs.length)])})`);
+          break;
+        }
+        default:
+          advance(next(1200));
+      }
+      const jobs = run("jobs.filter(j=>/^p[0-9]+$/.test(j.label))");
+      for (const [cls, limit] of [['heavy', 1], ['ingest', 2]]) {
+        const running = jobs.filter(j => j.cls === cls && j.state === 'running');
+        const waiting = jobs.filter(j => j.cls === cls && j.state === 'queued');
+        assert.ok(running.length <= limit && waiting.length <= 8, context);
+        for (const j of running) {
+          assert.ok(j.started - j.queued < 15000, context);
+          assert.ok(waiting.every(q => Number(q.label.slice(1)) > Number(j.label.slice(1))), context);
+        }
+      }
+      for (const j of jobs) {
+        if (terminals.has(j.id)) assert.equal(j.state, terminals.get(j.id), context);
+        if (j.finished != null) terminals.set(j.id, j.state);
+      }
+    }
+    advance(30000);
+    assert.equal(timers.size, 0, `seed=${seed}`);
+  }
 });

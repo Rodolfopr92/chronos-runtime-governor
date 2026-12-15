@@ -19,6 +19,4 @@ uuid.workspace = true
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
 sysinfo = "0.33"
 walkdir = "2.5"
-
-[dev-dependencies]
 tempfile = "3"

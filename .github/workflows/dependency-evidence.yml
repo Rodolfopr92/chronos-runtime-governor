@@ -4,6 +4,15 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - 'apps/desktop/package.json'
+      - 'package.json'
+      - 'integrations/office/Cargo.toml'
+      - 'integrations/craft/Cargo.toml'
+      - 'apps/desktop/src-tauri/Cargo.toml'
+      - 'crates/**/Cargo.toml'
+      - 'Cargo.toml'
       - 'Cargo.lock'
       - 'integrations/craft/Cargo.lock'
       - 'integrations/office/Cargo.lock'

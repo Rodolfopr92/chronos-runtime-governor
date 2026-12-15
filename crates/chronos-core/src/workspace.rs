@@ -66,7 +66,11 @@ pub struct AdmissionSnapshot {
     pub waiting: usize,
     pub peak_waiting: usize,
     pub max_wait_usec: u64,
+    /// Workspace reservations granted, whether or not registration succeeded.
     pub admitted: u64,
+    pub registered: u64,
+    pub rolled_back_before_registration: u64,
+    pub pending_registration: usize,
     pub rejected: u64,
     pub timed_out: u64,
     pub abandoned: u64,
@@ -150,6 +154,9 @@ impl Admission {
                     peak_waiting: 0,
                     max_wait_usec: 0,
                     admitted: 0,
+                    registered: 0,
+                    rolled_back_before_registration: 0,
+                    pending_registration: 0,
                     rejected: 0,
                     timed_out: 0,
                     abandoned: 0,
@@ -257,10 +264,15 @@ impl Admission {
         }
         state.available.reserve(memory);
         state.stats.admitted = state.stats.admitted.saturating_add(1);
+        state.stats.pending_registration += 1;
         Ok(Reservation {
             admission: self.clone(),
             client: client.map(str::to_owned),
             memory,
+            registration: Some(Registration {
+                admission: self.clone(),
+                registered: false,
+            }),
         })
     }
 
@@ -427,10 +439,42 @@ impl Drop for Waiting {
     }
 }
 
+struct Registration {
+    admission: Arc<Admission>,
+    registered: bool,
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let mut state = self
+            .admission
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state.stats.pending_registration -= 1;
+        let counter = if self.registered {
+            &mut state.stats.registered
+        } else {
+            &mut state.stats.rolled_back_before_registration
+        };
+        *counter = counter.saturating_add(1);
+    }
+}
+
 struct Reservation {
     admission: Arc<Admission>,
     client: Option<String>,
     memory: usize,
+    registration: Option<Registration>,
+}
+
+impl Reservation {
+    fn register<T>(mut self, submit: impl FnOnce(Self) -> ChronosResult<T>) -> ChronosResult<T> {
+        let mut registration = self.registration.take().expect("unclassified grant");
+        let result = submit(self);
+        registration.registered = result.is_ok();
+        result
+    }
 }
 
 impl Drop for Reservation {
@@ -535,11 +579,13 @@ impl WorkspaceRuntime {
         Fut: Future<Output = ChronosResult<T>> + Send + 'static,
     {
         let (request, reservation) = self.prepare(operation, memory_mb)?;
-        self.governor
-            .submit_cooperative(request, move |token| async move {
-                let _reservation = reservation;
-                task(token).await
-            })
+        reservation.register(|reservation| {
+            self.governor
+                .submit_cooperative(request, move |token| async move {
+                    let _reservation = reservation;
+                    task(token).await
+                })
+        })
     }
 
     /// Blocking workers must check the token at safe checkpoints. Never detach
@@ -555,9 +601,11 @@ impl WorkspaceRuntime {
         F: FnOnce(CancellationToken) -> ChronosResult<T> + Send + 'static,
     {
         let (request, reservation) = self.prepare(operation, memory_mb)?;
-        self.governor.submit_blocking(request, move |token| {
-            let _reservation = reservation;
-            task(token)
+        reservation.register(|reservation| {
+            self.governor.submit_blocking(request, move |token| {
+                let _reservation = reservation;
+                task(token)
+            })
         })
     }
 
@@ -587,11 +635,13 @@ impl WorkspaceRuntime {
         if cancel.is_cancelled() {
             return Err(ChronosError::Cancelled);
         }
-        self.governor
-            .submit_blocking(self.request(operation, memory_mb), move |token| {
-                let _reservation = reservation;
-                task(token)
-            })
+        reservation.register(|reservation| {
+            self.governor
+                .submit_blocking(self.request(operation, memory_mb), move |token| {
+                    let _reservation = reservation;
+                    task(token)
+                })
+        })
     }
 
     pub async fn run<T, F, Fut>(
@@ -606,5 +656,87 @@ impl WorkspaceRuntime {
         Fut: Future<Output = ChronosResult<T>> + Send + 'static,
     {
         self.submit(operation, memory_mb, task)?.wait().await
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancellation_after_grant_but_before_registration_rolls_back() {
+        let runtime =
+            WorkspaceRuntime::new(Governor::default(), WorkspaceLimits::default()).unwrap();
+        let cancel = CancellationToken::new();
+        let grant = runtime
+            .admission
+            .reserve_fair(None, 1, Duration::from_secs(1), &cancel)
+            .await
+            .unwrap();
+        assert_eq!(runtime.admission_snapshot().pending_registration, 1);
+        cancel.cancel();
+        assert!(cancel.is_cancelled());
+        drop(grant); // The same Drop as the post-grant cancellation branch.
+        let snapshot = runtime.admission_snapshot();
+        assert_eq!(
+            (
+                snapshot.admitted,
+                snapshot.registered,
+                snapshot.rolled_back_before_registration,
+                snapshot.pending_registration
+            ),
+            (1, 0, 1, 0)
+        );
+        assert_eq!(
+            runtime.capacity(),
+            WorkspaceCapacity::from_limits(WorkspaceLimits::default())
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn governor_registration_rejection_does_not_leak_workspace_capacity() {
+        let governor = Governor::default();
+        let runtime = WorkspaceRuntime::new(governor.clone(), WorkspaceLimits::default()).unwrap();
+        let (release, held) = watch::channel(false);
+        let blockers: Vec<_> = (0..256)
+            .map(|_| {
+                let mut held = held.clone();
+                governor
+                    .submit_cooperative(
+                        runtime.request(WorkspaceOperation::Indexing, 1),
+                        |_| async move {
+                            let _ = held.wait_for(|release| *release).await;
+                            Ok(())
+                        },
+                    )
+                    .unwrap()
+            })
+            .collect();
+        assert!(
+            matches!(runtime.submit_blocking(WorkspaceOperation::Indexing, 1, |_| Ok(())),
+            Err(ChronosError::WorkloadFailed(message)) if message.contains("governor active job limit"))
+        );
+        release.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(6), async {
+            for job in blockers {
+                let _ = job.wait().await;
+            }
+        })
+        .await
+        .unwrap();
+        let snapshot = runtime.admission_snapshot();
+        assert_eq!(
+            (
+                snapshot.admitted,
+                snapshot.registered,
+                snapshot.rolled_back_before_registration,
+                snapshot.pending_registration
+            ),
+            (1, 0, 1, 0)
+        );
+        assert_eq!(
+            runtime.capacity(),
+            WorkspaceCapacity::from_limits(WorkspaceLimits::default())
+        );
     }
 }

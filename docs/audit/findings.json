@@ -1,0 +1,16 @@
+{
+  "baseline": "9fb8b7ba9a7209df98fa2dccaeb3f3fc75d1f056",
+  "findings": [
+    {"id":"CH-001","impact":"metric interpretation","local_status":"fixed and verified","legacy_wire_grant_semantics":"unchanged"},
+    {"id":"CH-002","impact":"singleton lifetime on incomplete drain","local_status":"fixed; local modeled worker but actual runtime","native_pathname_status":"blocked in VM; gated hosted"},
+    {"id":"CH-003","impact":"browser exact-deadline expiry","local_status":"failed before, passed after"},
+    {"id":"CH-004","impact":"duplicate or unavailable cold seed","baseline_rows_observed":[1200,480],"expected_rows":240,"cold_repeats_passed":40,"local_status":"fixed and verified"},
+    {"id":"CH-005","impact":"joint control and execution session availability","local_status":"source only; quantitative gate open"},
+    {"id":"CH-006","impact":"workflow trigger omissions","local_status":"static checks passed after correction"},
+    {"id":"CH-007","impact":"partial fixture acceptance","local_status":"failed before, passed after","fault_class":"synthetic write interruption; no kernel ENOSPC claim"},
+    {"id":"CH-008","impact":"unrepresentable Linux CPU quota","local_status":"failed before, passed after without live cgroup"},
+    {"id":"CH-009","impact":"non-monotonic scheduling and observation age","local_status":"failed before, passed after"},
+    {"id":"CH-010","impact":"missing sample indistinguishable from zero","local_status":"source observation only"},
+    {"id":"CH-011","impact":"deadline mutant detection","local_status":"2 of 2 selected variants detected"}
+  ]
+}

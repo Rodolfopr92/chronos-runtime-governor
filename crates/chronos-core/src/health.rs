@@ -1,8 +1,9 @@
 use crate::error::{ChronosError, ChronosResult};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -86,10 +87,10 @@ impl HealthService {
         state.cached = None;
         fs::create_dir_all(&self.root).map_err(storage)?;
         fs::create_dir_all(&self.vault_path).map_err(storage)?;
-        let conn = self.open_connection(true)?;
+        let mut conn = self.open_connection(true)?;
+        enable_wal(&conn)?;
         conn.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             CREATE TABLE IF NOT EXISTS demo_events (
+            "CREATE TABLE IF NOT EXISTS demo_events (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
                recorded_at TEXT NOT NULL,
                event_type TEXT NOT NULL,
@@ -113,11 +114,14 @@ impl HealthService {
         )
         .map_err(storage)?;
 
-        let count: i64 = conn
+        // Independently constructed services do not share the in-process mutex.
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let count: i64 = transaction
             .query_row("SELECT COUNT(*) FROM demo_events", [], |row| row.get(0))
             .map_err(storage)?;
         if count == 0 {
-            let transaction = conn.unchecked_transaction().map_err(storage)?;
             for index in 0..240 {
                 transaction
                     .execute(
@@ -126,14 +130,15 @@ impl HealthService {
                     )
                     .map_err(storage)?;
             }
-            transaction.commit().map_err(storage)?;
         }
+        transaction.commit().map_err(storage)?;
 
         for index in 0..4 {
             let path = self.vault_path.join(format!("showcase-{index:02}.parquet"));
-            if !path.exists() {
-                fs::write(path, vec![index as u8; 16_384 * (index + 1)]).map_err(storage)?;
-            }
+            let length = 16_384 * (index + 1);
+            publish_demo_fixture(&path, length, |file| {
+                file.write_all(&vec![index as u8; length])
+            })?;
         }
         Ok(())
     }
@@ -380,6 +385,86 @@ fn file_size(path: &Path, allow_missing: bool) -> ChronosResult<u64> {
         Ok(_) => Err(storage("database path is not a regular file")),
         Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => Ok(0),
         Err(error) => Err(storage(error)),
+    }
+}
+
+// The initial rollback-journal to WAL transition can return BUSY without
+// invoking SQLite's busy handler. Retry only this idempotent initialization
+// step, within the normal storage contention window.
+fn enable_wal(connection: &Connection) -> ChronosResult<()> {
+    let started = Instant::now();
+    loop {
+        match connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0)) {
+            Ok(mode) if mode.eq_ignore_ascii_case("wal") => return Ok(()),
+            Ok(_) => return Err(storage("could not enable WAL journal mode")),
+            Err(error)
+                if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && started.elapsed() < Duration::from_secs(2) =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(storage(error)),
+        }
+    }
+}
+
+// The vault can outlive a failed initializer. Publish only complete files and
+// never replace a pre-existing destination, even if two instances race.
+fn publish_demo_fixture(
+    path: &Path,
+    length: usize,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> ChronosResult<()> {
+    let complete = || match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() == length as u64 => Ok(true),
+        Ok(_) => Err(storage(format!(
+            "incomplete or unexpected demo fixture: {}; existing path preserved",
+            path.display()
+        ))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(storage(error)),
+    };
+    if complete()? {
+        return Ok(());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| storage("missing vault directory"))?;
+    let mut pending = tempfile::NamedTempFile::new_in(parent).map_err(storage)?;
+    write(pending.as_file_mut()).map_err(storage)?;
+    if pending.as_file().metadata().map_err(storage)?.len() != length as u64 {
+        return Err(storage("incomplete staged demo fixture"));
+    }
+    pending.as_file().sync_all().map_err(storage)?;
+    match pending.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {
+            if complete()? {
+                Ok(())
+            } else {
+                Err(storage("concurrently published demo fixture disappeared"))
+            }
+        }
+        Err(error) => Err(storage(error.error)),
+    }
+}
+
+#[cfg(test)]
+mod initialization_tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_fixture_write_is_not_published_and_retry_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("showcase-00.parquet");
+        let result = publish_demo_fixture(&path, 4, |file| {
+            file.write_all(b"12")?;
+            Err(std::io::Error::other("injected write interruption"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        publish_demo_fixture(&path, 4, |file| file.write_all(b"1234")).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"1234");
     }
 }
 

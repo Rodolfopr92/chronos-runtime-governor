@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'scripts/check_craft_pilot_lock.py'
+      - 'integrations/office/**'
       - 'crates/chronos-client/**'
       - 'crates/chronos-core/**'
       - 'integrations/craft/**'
