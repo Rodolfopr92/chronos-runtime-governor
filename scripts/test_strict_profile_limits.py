@@ -11,9 +11,10 @@ import select
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 
-from test_strict_worker_recovery import MAIL, job, monitor, session
+from test_strict_worker_recovery import MAIL, job, monitor, session, until
 
 REVISION = "2582be950ed62a62da9264cb58723842b0152beb"
 LIMIT = 8 * 1024 * 1024
@@ -140,14 +141,37 @@ def run(service, worker, dest):
         with tempfile.TemporaryFile() as diagnostic:
             daemon = subprocess.Popen(
                 [service, directory, worker, parent, "gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor"],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
+
+            def collect():
+                # Worker RLIMIT_FSIZE applies to every regular fd, not just stdout.
+                # Receiver, not the constrained worker, writes this bounded evidence file.
+                saved = 0
+                with daemon.stderr:
+                    while chunk := os.read(daemon.stderr.fileno(), 4096):
+                        kept = chunk[:max(0, 256 * 1024 - saved)]
+                        if kept:
+                            diagnostic.write(kept)
+                            diagnostic.flush()
+                            saved += len(kept)
+
+            reader = threading.Thread(target=collect, daemon=True)
+            reader.start()
+
+            def drained_log(offset):
+                def found_group():
+                    data = os.pread(diagnostic.fileno(), 32768, offset)
+                    return data if re.search(rb"(?m)^QARES group [^\n]+\n", data) else None
+                return until(found_group, seconds=4).decode("utf-8", errors="replace")
+
             try:
                 assert select.select([daemon.stdout], [], [], 12)[0], "startup timeout"
                 ready = daemon.stdout.readline(256)
                 assert ready.startswith(b"READY "), ready
                 runtime = Path(ready.removeprefix(b"READY ").decode().strip())
                 credential = (runtime / "gridcraft.token").read_text().strip()
+                drained_log(0)  # Startup sandbox probe, before capturing workload evidence.
                 # Reject before upload; send only the bounded header, never the over-limit body.
                 assert monitor(runtime, "monitor") == (*expected_cap, 0, 0, 0, 0)
                 with socket.socket(socket.AF_UNIX) as s:
@@ -173,7 +197,8 @@ def run(service, worker, dest):
                     assert monitor(runtime, "monitor") == (*expected_cap, index, index + 1, 0, 0)
                     assert not list(parent.glob("chronos-*")), "worker group survived terminal"
                     cap_at = time.monotonic_ns()
-                    log = os.pread(diagnostic.fileno(), 16384, offset).decode("utf-8", errors="replace")
+                    log = drained_log(offset)
+                    peer_offset = os.fstat(diagnostic.fileno()).st_size
                     assert f"QARES worker {mode}\n" in log, log
                     assert "QARES worker unexpected-natural-finish" not in log
                     row = parse(log)
@@ -203,6 +228,7 @@ def run(service, worker, dest):
                         assert peer.readline(256).strip() == b"OK " + peer_id + f" mail {len(MAIL)} 1 5 0 0".encode()
                         assert peer.readline(1) == b""
                     assert monitor(runtime, "monitor") == (*expected_cap, index + 1, index + 1, 0, 0)
+                    drained_log(peer_offset)
                     found.append({"fixture": mode, "protocol": version,
                                   "expected_and_observed_status": "FAILED execution" if version == 2 else "FAILED",
                                   "submission_to_job_us": (admitted_at - start) // 1000,
@@ -220,6 +246,8 @@ def run(service, worker, dest):
                     daemon.kill()
                     daemon.wait()
                     raise
+                reader.join(timeout=5)
+                assert not reader.is_alive(), "diagnostic pipe did not drain"
                 if daemon.returncode != 0:
                     print(os.pread(diagnostic.fileno(), 131072, 0).decode("utf-8", errors="replace"))
             assert not list(parent.glob("chronos-*"))

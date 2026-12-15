@@ -44,3 +44,7 @@ sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
 ```
 
 The fixture checks the delegated unit name and CPU affinity and the existing service runs its namespace startup probe. Retain the JSON and exact-head job log after execution; no PASS if either build or execution is skipped.
+
+### Test observer correction
+
+The worker's real file-size rlimit applies to every writable regular descriptor. A local controlled `prlimit --fsize=1024:1024` subprocess failed writing stderr to an already-full disposable regular file and succeeded with a pipe. Keep worker stdout as a regular file under the production limit; the separate test evidence observer drains stderr through a pipe into a bounded file outside the worker limit. This corrects a fixture artifact, not a production ceiling. Strict result still requires hosted execution.
