@@ -59,7 +59,7 @@ Open `http://localhost:8080`, run the contention demo, and cancel a workload. Th
 
 ## Run the native application
 
-Requirements: Rust 1.80+, Node.js 20+, and the platform prerequisites for Tauri 2.
+Requirements: the pinned Rust toolchain in `rust-toolchain.toml`, Node.js 20+, and the platform prerequisites for Tauri 2. With the tested Linux lockfiles, the component floors are Rust 1.80 for the standalone client SDK, 1.85 for the core, 1.88 for the desktop, and 1.95 for the separate Craft workspace. The default toolchain pin is not the minimum for every component.
 
 ```bash
 npm install
@@ -67,6 +67,7 @@ npm run tauri:dev
 ```
 
 The native app uses the real Rust governor, operating-system sampling, SQLite health diagnostics, and local Vault inspection. See [core stabilization](docs/CORE_STABILIZATION.md) for regression tests, verification evidence and limits. Memory hints and workspace reservations are estimates, not hard OS resource ceilings.
+See the [release test plan](docs/RELEASE_TEST_PLAN.md) for reproducible checks and remaining rollout gates.
 
 ## Repository map
 

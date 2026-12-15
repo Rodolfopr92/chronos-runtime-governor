@@ -442,6 +442,17 @@ mod tests {
             scalar(&conn, "SELECT COUNT(*) FROM vault_metrics").unwrap(),
             0
         );
+
+        conn.execute_batch("DROP TRIGGER reject_vault;").unwrap();
+        service.record_snapshot().unwrap();
+        assert_eq!(
+            scalar(&conn, "SELECT COUNT(*) FROM nest_metrics").unwrap(),
+            1
+        );
+        assert_eq!(
+            scalar(&conn, "SELECT COUNT(*) FROM vault_metrics").unwrap(),
+            1
+        );
     }
 
     #[test]

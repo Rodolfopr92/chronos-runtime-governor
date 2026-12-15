@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm --workspace apps/desktop run dev",
     "build": "npm --workspace apps/desktop run build",
-    "test": "npm --workspace apps/desktop run test",
+    "test": "npm --workspace apps/desktop run test && node --test scripts/test_demo_scheduler.mjs",
     "demo": "python3 -m http.server 8080 --directory demo",
     "validate": "python3 scripts/validate_repository.py",
     "tauri:dev": "npm --workspace apps/desktop run tauri -- dev",

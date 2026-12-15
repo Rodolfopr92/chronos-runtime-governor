@@ -9,7 +9,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 authors = ["Rodolfo P. Rodrigues"]
 license = "LicenseRef-Portfolio-Showcase"
 repository = "https://github.com/Rodolfopr92/chronos-runtime-governor"
