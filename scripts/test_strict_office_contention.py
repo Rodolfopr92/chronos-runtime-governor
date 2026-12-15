@@ -17,7 +17,7 @@ from test_strict_worker_recovery import BINS, CSV, MAIL, job, monitor, session, 
 from test_native_craft_soak import delegated_parent, telemetry
 
 
-def office_fixture(kind="docx"):
+def office_fixture(kind="docx", part_text="<fixture/>"):
     main, content = {
         "docx": ("word/document.xml", "wordprocessingml.document.main"),
         "xlsx": ("xl/workbook.xml", "spreadsheetml.sheet.main"),
@@ -30,7 +30,7 @@ def office_fixture(kind="docx"):
             f"'application/vnd.openxmlformats-officedocument.{content}+xml'/>"
             "</Types>"
         ),
-        main: "<fixture/>",
+        main: part_text,
     }
     blob = BytesIO()
     with zipfile.ZipFile(blob, "w", zipfile.ZIP_DEFLATED) as package:

@@ -141,12 +141,33 @@ def main():
 
             before_restart = ctl("show", "-p", "MainPID", "--value", UNIT).strip()
             assert before_restart.isdigit() and int(before_restart) > 0
-            ctl("restart", UNIT)
+            grid_token = (new_dir / "gridcraft.token").read_text()
+            restart_stream, restart_reader = request(
+                new_dir, "gridcraft", grid_token, "csv", b"a,b\n"
+            )
+            with restart_stream, restart_reader:
+                assert restart_reader.readline().startswith(b"JOB ")
+                draining_group = until(populated_group, 4)
+                contender = subprocess.run(
+                    [str(BINS / "chronos-craft-service"), str(RUNTIME), str(fixture),
+                     str(CGROUP), "--supervised", "gridcraft:csv", "mailcraft:mail"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4,
+                )
+                assert contender.returncode != 0, "a second authority became ready"
+                assert "authority already running" in contender.stderr, contender.stderr
+                assert not contender.stdout, contender.stdout
+                assert ready() == new_dir
+                assert "populated 1" in (draining_group / "cgroup.events").read_text()
+                # systemd runs ordinary graceful stop and starts the replacement
+                # only after that stop. The request is deliberately still active.
+                ctl("restart", UNIT)
             replacement = until(lambda: ready(new_dir))
             after_restart = ctl("show", "-p", "MainPID", "--value", UNIT).strip()
             assert after_restart.isdigit() and int(after_restart) > 0
             assert before_restart != after_restart
             assert not new_dir.exists()
+            if draining_group.exists():
+                assert "populated 0" in (draining_group / "cgroup.events").read_text()
             assert not list(CGROUP.glob("chronos-*"))
             token = (replacement / "mailcraft.token").read_text()
             fresh_stream, fresh_reader = request(
@@ -159,7 +180,7 @@ def main():
                 response = fresh_reader.readline().split()
                 assert response[:3] == [b"OK", job.split()[1], b"mail"], response
                 assert response[4:7] == [b"1", b"5", b"0"], response
-            print("Graceful supervised restart cleaned old state and a new authority profiled MIME.")
+            print("Singleton rejected a second authority during active work; graceful restart drained the old worker and profiled MIME.")
         finally:
             ctl("stop", UNIT)
 

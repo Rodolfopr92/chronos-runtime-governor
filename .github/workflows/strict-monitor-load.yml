@@ -6,6 +6,7 @@ on:
       - '.github/workflows/strict-monitor-load.yml'
       - 'scripts/measure_strict_monitor_load.py'
       - 'scripts/measure_strict_representative_load.py'
+      - 'scripts/measure_strict_eight_role_capacity.py'
       - 'scripts/test_native_craft_soak.py'
       - 'scripts/test_craft_sandbox.sh'
       - 'scripts/verify_rust_pin.sh'
@@ -39,9 +40,24 @@ jobs:
             /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
             python3 "$PWD/scripts/measure_strict_representative_load.py" \
             --bins "$PWD/integrations/craft/target/release" --output "$RUNNER_TEMP/strict-representative-load.json"
+      - name: Measure eight legitimate application roles with bounded work
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
+            --property=CPUQuota=200% --property=RuntimeMaxSec=150 --working-directory="$PWD" \
+            /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/measure_strict_eight_role_capacity.py" \
+            --bins "$PWD/integrations/craft/target/release" --output "$RUNNER_TEMP/strict-eight-role-capacity.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: strict-representative-load
           path: ${{ runner.temp }}/strict-representative-load.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-eight-role-capacity
+          path: ${{ runner.temp }}/strict-eight-role-capacity.json
           if-no-files-found: warn

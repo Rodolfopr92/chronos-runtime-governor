@@ -14,10 +14,10 @@ from test_strict_worker_recovery import BINS, CSV, MAIL, gone, job, monitor, ope
 
 
 @contextmanager
-def authority(parent, runtime, worker):
+def authority(parent, runtime, worker, *, scopes=("gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor")):
     command = [
         str(BINS / "chronos-craft-service"), str(runtime), str(worker), str(parent),
-        "gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor",
+        *scopes,
     ]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as daemon:
         try:

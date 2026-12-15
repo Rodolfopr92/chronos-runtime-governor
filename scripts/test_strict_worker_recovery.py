@@ -222,7 +222,9 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
         busy = subprocess.run(command, capture_output=True, timeout=4, env=env)
         assert busy.returncode != 0 and b"Busy" in busy.stderr and b"JOB " not in busy.stdout
         assert monitor(directory, "admission") == before
+        requested = time.monotonic()
         stdout, stderr = client.communicate(input=b"CANCEL\n", timeout=7)
+        observed = time.monotonic()
         assert client.returncode == 0, stderr
         assert stdout.splitlines() == [b"CANCEL_REQUESTED Sent", b"CANCELLED " + ident], stdout
         assert gone(group) and len(select.select(fds, [], [], 0)[0]) == 2
@@ -242,7 +244,8 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
         assert retry_id != ident and lines[1] == b"OK " + retry_id + b" " + expected
         assert monitor(directory, "monitor") == (8, 512, 1, 0, 1, 0)
         assert monitor(directory, "admission")[:5] == (0, 2, 0, 0, 0)
-        print(f"{pilot.name}: active cancellation acknowledged; Busy observed; one explicit retry succeeded",
+        print(f"{pilot.name}: active cancellation acknowledged; Busy observed; one explicit retry succeeded; "
+              f"client_cancel_to_exit_ms={(observed-requested)*1000:.3f}",
               flush=True)
     finally:
         if client.poll() is None:
@@ -361,12 +364,16 @@ def admitted_then_exit(stack, parent, base, runtime, directory, pilot, role, ope
 
 
 def main():
+    global BINS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--queued-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--race-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--admitted-exit-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
+    parser.add_argument("--bins", type=Path, help="test-only binary directory; defaults to debug")
     args = parser.parse_args()
+    if args.bins:
+        BINS = args.bins.resolve(strict=True)
     if args.admitted_exit_pilots and (args.race_pilots or args.pilots or args.queued_pilots):
         parser.error("--admitted-exit-pilots must run alone")
     if args.race_pilots and (args.pilots or args.queued_pilots):

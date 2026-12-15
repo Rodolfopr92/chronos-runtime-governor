@@ -9,8 +9,8 @@ use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
@@ -72,6 +72,79 @@ fn peer_hung_up(stream: &UnixStream) -> io::Result<bool> {
     };
     poll(&mut fds, Some(&zero)).map_err(io::Error::from)?;
     Ok(fds[0].revents().contains(PollFlags::HUP))
+}
+
+// The result remains in the existing one-place channel. eventfd carries only
+// a readiness bit; the session remains the sole writer of terminal frames.
+struct CompletionSignal(Arc<rustix::fd::OwnedFd>);
+
+impl Drop for CompletionSignal {
+    fn drop(&mut self) {
+        // A cancelled/panicking publisher must also wake the session so it
+        // can observe channel disconnection. No result is inferred from wake.
+        while matches!(
+            rustix::io::write(&self.0, &1u64.to_ne_bytes()),
+            Err(rustix::io::Errno::INTR)
+        ) {}
+        // No retry loop on WouldBlock or other errors. The bounded poll
+        // timeout still observes completion, shutdown and deadline.
+    }
+}
+
+struct CompletionPublisher<T> {
+    // Fields drop in declaration order, including an aborted future that
+    // never started. Disconnect the channel before the drop signal.
+    sender: std::sync::mpsc::SyncSender<T>,
+    _notification: Option<CompletionSignal>,
+}
+
+impl<T> CompletionPublisher<T> {
+    fn publish(self, result: T) {
+        let _ = self.sender.send(result);
+    }
+}
+
+fn completion_notification_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("CHRONOS_CRAFT_COMPLETION_NOTIFY").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    })
+}
+
+fn completion_descriptor() -> io::Result<Arc<rustix::fd::OwnedFd>> {
+    use rustix::event::{EventfdFlags, eventfd};
+    eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
+        .map(Arc::new)
+        .map_err(io::Error::from)
+}
+
+fn wait_for_session_event(
+    stream: &UnixStream,
+    completion: &rustix::fd::OwnedFd,
+    peer_write_closed: bool,
+) -> io::Result<bool> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    // Keep full-hangup observation after a harmless client write half-close,
+    // but don't spin on the permanent readable EOF of that half-close.
+    let control = if peer_write_closed {
+        PollFlags::empty()
+    } else {
+        PollFlags::IN
+    };
+    let mut fds = [
+        PollFd::new(stream, control),
+        PollFd::new(completion, PollFlags::IN),
+    ];
+    let timeout = Timespec {
+        tv_sec: IO_TIMEOUT.as_secs() as _,
+        tv_nsec: IO_TIMEOUT.subsec_nanos() as _,
+    };
+    match poll(&mut fds, Some(&timeout)) {
+        Ok(_) => Ok(!fds[0].revents().is_empty()),
+        Err(rustix::io::Errno::INTR) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn other(message: &str) -> io::Error {
@@ -270,6 +343,9 @@ impl LocalService {
             .listener
             .take()
             .ok_or_else(|| other("authority listener already closed"))?;
+        if completion_notification_enabled() {
+            eprintln!("CHRONOS_NOTIFY_MODE eventfd");
+        }
         let mut sessions: Vec<thread::JoinHandle<()>> = Vec::new();
         let result = loop {
             sessions.retain(|session| !session.is_finished());
@@ -512,6 +588,16 @@ fn session(
         Err(error) => return Err(error),
     };
     // V2 explicitly accepts the header before the client sends any bytes.
+    // Allocate the experimental descriptor before upload/admission. If the
+    // host cannot allocate it, reject this request before any job exists.
+    let completion = if completion_notification_enabled() {
+        match completion_descriptor() {
+            Ok(fd) => Some(fd),
+            Err(_) => return stream.write_all(b"ERR busy\n"),
+        }
+    } else {
+        None
+    };
     // V1 clients continue to send the body immediately, without this reply.
     if version == 2 {
         stream.write_all(b"READY\n")?;
@@ -575,13 +661,18 @@ fn session(
     let admitted_at = trace.then(Instant::now);
     stream.write_all(format!("JOB {id}\n").as_bytes())?;
     let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let publisher = CompletionPublisher {
+        sender: send,
+        _notification: completion.clone().map(CompletionSignal),
+    };
     runtime.spawn(async move {
         let result = job.wait().await;
-        let _ = send.send((result, trace.then(Instant::now)));
+        publisher.publish((result, trace.then(Instant::now)));
     });
     let deadline = Instant::now() + SESSION_TIMEOUT;
     let mut controls = 0;
     let mut peer_write_closed = false;
+    let mut control_ready = false;
     loop {
         if stop.is_cancelled() || Instant::now() >= deadline {
             return stream.write_all(b"ERR deadline\n");
@@ -678,6 +769,15 @@ fn session(
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
+        if let Some(completion) = &completion {
+            if !control_ready {
+                control_ready = wait_for_session_event(&stream, completion, peer_write_closed)?;
+                // Recheck the result before acting on socket readiness. If
+                // both arrived together a published terminal wins.
+                continue;
+            }
+            control_ready = false;
+        }
         if peer_write_closed {
             if peer_hung_up(&stream)? {
                 return Ok(());
@@ -714,6 +814,76 @@ pub fn connect(directory: &Path) -> io::Result<UnixStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn notification_fixture<T>() -> (
+        Arc<rustix::fd::OwnedFd>,
+        CompletionPublisher<T>,
+        std::sync::mpsc::Receiver<T>,
+    ) {
+        let fd = completion_descriptor().unwrap();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let publisher = CompletionPublisher {
+            sender,
+            _notification: Some(CompletionSignal(fd.clone())),
+        };
+        (fd, publisher, receiver)
+    }
+
+    #[test]
+    fn completion_published_before_poll_stays_ready_alongside_control() {
+        let (mut service, mut client) = UnixStream::pair().unwrap();
+        let (fd, publisher, result) = notification_fixture();
+        publisher.publish(7);
+        client.write_all(b"C").unwrap();
+        assert!(wait_for_session_event(&service, &fd, false).unwrap());
+        // The session checks the result before reading a ready control byte.
+        assert_eq!(result.try_recv().unwrap(), 7);
+        let mut command = [0u8; 1];
+        service.read_exact(&mut command).unwrap();
+        assert_eq!(command, *b"C");
+        assert!(matches!(
+            result.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn blocked_session_wakes_and_capability_to_read_survives_write_half_close() {
+        let (mut service, mut client) = UnixStream::pair().unwrap();
+        let (fd, publisher, result) = notification_fixture::<u8>();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(!peer_hung_up(&service).unwrap());
+        let barrier = std::sync::Barrier::new(2);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                thread::sleep(Duration::from_millis(5));
+                publisher.publish(7);
+            });
+            barrier.wait();
+            assert!(!wait_for_session_event(&service, &fd, true).unwrap());
+            assert_eq!(result.try_recv().unwrap(), 7);
+        });
+        service.write_all(b"T").unwrap();
+        let mut reply = [0u8; 1];
+        client.read_exact(&mut reply).unwrap();
+        assert_eq!(reply, *b"T");
+        drop(client);
+        assert!(wait_for_session_event(&service, &fd, true).unwrap());
+        assert!(peer_hung_up(&service).unwrap());
+    }
+
+    #[test]
+    fn publisher_drop_wakes_without_inventing_a_terminal_result() {
+        let (service, _client) = UnixStream::pair().unwrap();
+        let (fd, publisher, result) = notification_fixture::<u8>();
+        drop(publisher);
+        assert!(!wait_for_session_event(&service, &fd, false).unwrap());
+        assert!(matches!(
+            result.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        ));
+    }
 
     #[test]
     #[ignore = "requires a runner permitting Unix pathname socket bind"]

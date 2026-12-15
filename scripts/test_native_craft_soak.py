@@ -133,10 +133,14 @@ def one_job(exe, parent, fixture, expected):
 def proc_sample(pid):
     base = Path("/proc") / str(pid)
     out = {"fds": len(list((base / "fd").iterdir()))}
+    stat_fields = (base / "stat").read_text().rsplit(")", 1)[1].split()
+    out["sampled_cpu_ticks"] = int(stat_fields[11]) + int(stat_fields[12])
     for line in (base / "status").read_text().splitlines():
         label, _, value = line.partition(":")
         if label in {"VmRSS", "Threads"}:
             out[{"VmRSS": "rss_kib", "Threads": "threads"}[label]] = int(value.split()[0])
+        if label in {"voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"}:
+            out[label] = int(value)
     return out
 
 
@@ -320,9 +324,12 @@ def soak(options, report):
         report["remaining_runtime_files"] = sorted(
             p.name for p in parent.iterdir() if p.name not in {"sample.csv", "sample.eml", "authority.lock", "staging"})
         report["remaining_visible_staging_entries"] = sorted(p.name for p in staging.iterdir())
-        diagnostics.seek(offset)
-        lines = diagnostics.read().decode().splitlines()
+        diagnostics.seek(0)
+        diagnostic_bytes = diagnostics.read()
+        lines = diagnostic_bytes[offset:].decode().splitlines()
         rows = telemetry(lines)
+        report["completion_notify_marker"] = diagnostic_bytes.splitlines().count(b"CHRONOS_NOTIFY_MODE eventfd")
+        report["clock_ticks_per_second"] = os.sysconf("SC_CLK_TCK")
         phases = {op: [] for op in ("csv", "mail")}
         for line in lines:
             if line.startswith("CHRONOS_PHASE_US "):
