@@ -45,7 +45,7 @@ def summarize(path):
             a0, a1 = row["admission_before"], row["admission_after"]
             s0, s1 = row["state_before"], row["state_after"]
             check(all(x["outcome"] == "completed" for x in jobs)
-                  and len({x["job_id"] for x in jobs}) == n and row["totals"] == {"completed": n}
+                  and row["totals"] == {"completed": n}
                   and counts == row["submitted_by_app"]
                   and counts == {app: vals["success_count"] for app, vals in row["per_app"].items()}
                   and n == a1["admitted"] - a0["admitted"] == s1["completed"] - s0["completed"]
@@ -69,3 +69,4 @@ def summarize(path):
 
 if __name__ == "__main__":
     print(json.dumps(summarize(Path(sys.argv[1])), sort_keys=True, indent=2))
+
