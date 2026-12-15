@@ -5,6 +5,7 @@
 pub enum Operation {
     Csv,
     Mail,
+    #[cfg(feature = "ooxml")]
     Ooxml,
 }
 
@@ -13,6 +14,7 @@ impl Operation {
         match self {
             Self::Csv => "csv",
             Self::Mail => "mail",
+            #[cfg(feature = "ooxml")]
             Self::Ooxml => "ooxml",
         }
     }
@@ -60,6 +62,7 @@ pub enum Profile {
         max_fields: u64,
         delimiter: char,
     },
+    #[cfg(feature = "ooxml")]
     Ooxml {
         bytes: u64,
         entries: u64,

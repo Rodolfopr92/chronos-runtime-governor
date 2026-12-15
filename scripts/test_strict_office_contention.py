@@ -104,6 +104,7 @@ def main():
                 assert ready.startswith("READY ")
                 directory = Path(ready.removeprefix("READY "))
                 assert directory.parent == runtime
+                workload_offset = os.fstat(diagnostic.fileno()).st_size
                 _, v1 = session(stack, directory, "office", "caps")
                 _, v2 = session(stack, directory, "office", "caps", version=2)
                 assert v1.readline(256) == b"CAPS 1\n"
@@ -174,14 +175,12 @@ def main():
                     raise
         assert not (runtime / "current").exists()
         assert not list(parent.glob("chronos-*"))
-        diagnostic.seek(0)
+        # The authority startup probe uses its own strict cgroup, before READY.
+        diagnostic.seek(workload_offset)
         lines = diagnostic.read().decode().splitlines()
         groups = telemetry(lines)
         office = [list(map(int, line.split()[2:])) for line in lines
                   if line.startswith("CHRONOS_WORKER_PHASE_US ooxml ")]
-        assert len(groups) == 8 and all(group.get("cpu_usec", 0) > 0 for group in groups)
-        assert all(0 < group.get("memory_peak_bytes", 0) <= 160 * 1024 * 1024 for group in groups)
-        assert len(office) == 4
         result = {
             "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             "elapsed_seconds": now() - elapsed_started,
@@ -196,7 +195,11 @@ def main():
             "client_timings_ms": times,
         }
         options.output.write_text(json.dumps(result, indent=2) + "\n")
-        print(json.dumps(result, sort_keys=True))
+        print(json.dumps(result, sort_keys=True), flush=True)
+        assert len(groups) == 8, f"expected eight workload groups, got {len(groups)}"
+        assert all(group.get("cpu_usec", 0) > 0 for group in groups), "missing positive CPU accounting"
+        assert all(0 < group.get("memory_peak_bytes", 0) <= 160 * 1024 * 1024 for group in groups), "missing or out-of-policy memory peak"
+        assert len(office) == 4, f"expected four Office success traces, got {len(office)}"
 
 
 if __name__ == "__main__":

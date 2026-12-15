@@ -12,7 +12,7 @@ resolver = "3"
 
 [dependencies]
 chronos-office = { path = "../office" }
-chronos-client = { path = "../../crates/chronos-client" }
+chronos-client = { path = "../../crates/chronos-client", features = ["ooxml"] }
 chronos-core = { path = "../../crates/chronos-core" }
 craft-csv = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc8cb167a6b024d67cffa137b997604c3" }
 craft-mime = { git = "https://github.com/storytold/craft-libs", rev = "7fcabbefc8cb167a6b024d67cffa137b997604c3" }

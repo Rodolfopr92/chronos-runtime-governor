@@ -454,6 +454,7 @@ impl Client {
         let request = match (detailed_limits, operation) {
             (true, Operation::Csv) => "csv-limits",
             (true, Operation::Mail) => "mail-limits",
+            #[cfg(feature = "ooxml")]
             (true, Operation::Ooxml) => "ooxml-limits",
             (false, op) => op.wire(),
         };
@@ -705,6 +706,7 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
                         delimiter,
                     }
                 }
+                #[cfg(feature = "ooxml")]
                 Operation::Ooxml => {
                     let entries = number(w.next())?;
                     let uncompressed_bytes = number(w.next())?;
@@ -980,7 +982,7 @@ mod storage_rejection_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ooxml"))]
 mod ooxml_contract_tests {
     use super::*;
 

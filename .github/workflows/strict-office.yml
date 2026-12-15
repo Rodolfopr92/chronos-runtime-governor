@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
       - run: bash scripts/verify_rust_pin.sh --install
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo test --locked -p chronos-client --features ooxml
       - run: cargo test --locked --manifest-path integrations/office/Cargo.toml
       - run: cargo build --release --locked --manifest-path integrations/craft/Cargo.toml --bins
       - name: Verify strict resource-backed mixed-size FIFO and both wire versions

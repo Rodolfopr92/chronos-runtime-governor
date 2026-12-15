@@ -6,6 +6,9 @@ rust-version = "1.80"
 license = "LicenseRef-Portfolio-Showcase"
 publish = false
 
+[features]
+ooxml = []
+
 [dependencies]
 
 [target.'cfg(target_os = "linux")'.dependencies]
