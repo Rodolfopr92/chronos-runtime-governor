@@ -1,0 +1,395 @@
+{
+  "revision": "47ed8aae66aaa69b81c7e549710682fe6ac6cb2f",
+  "sha256": {
+    "fifo": "804036032102e7c339d9dc1fbc1512c77074cfb0bd7342e16ee03f678bd581d5",
+    "strict": "f6f342e58909ce6fca24f5a00ca0bfc488d2d651f40dd46efc13facba7faf67b",
+    "deps": "7bface7b38673e533b7a887a73b9db32de7e61e27c15db261ab2bb8b97f02f58"
+  },
+  "fifo": [
+    {
+      "revision": "47ed8aae66aaa69b81c7e549710682fe6ac6cb2f",
+      "seconds_requested": 5,
+      "elapsed_seconds": 6.133829035000019,
+      "counter": {
+        "admitted": 8,
+        "completed": 6,
+        "intentional_failures": 2,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1108100
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 2,
+      "sampled_depth_two_fraction": 0.2142,
+      "submit_to_job_ms_by_app": {
+        "grid-b": {
+          "p50": 805.31,
+          "max": 805.31,
+          "n": 1
+        },
+        "mail-b": {
+          "p50": 937.8,
+          "max": 1096.2,
+          "n": 2
+        },
+        "grid-a": {
+          "p50": 1213.51,
+          "max": 1213.51,
+          "n": 1
+        }
+      }
+    },
+    {
+      "revision": "47ed8aae66aaa69b81c7e549710682fe6ac6cb2f",
+      "seconds_requested": 30,
+      "elapsed_seconds": 32.58256048200002,
+      "counter": {
+        "admitted": 40,
+        "completed": 30,
+        "intentional_failures": 10,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1146957
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 10,
+      "sampled_depth_two_fraction": 0.2095,
+      "submit_to_job_ms_by_app": {
+        "grid-b": {
+          "p50": 804.68,
+          "max": 1217.27,
+          "n": 5
+        },
+        "mail-b": {
+          "p50": 974.03,
+          "max": 1252.88,
+          "n": 6
+        },
+        "grid-a": {
+          "p50": 1117.79,
+          "max": 1221.7,
+          "n": 5
+        },
+        "mail-a": {
+          "p50": 974.88,
+          "max": 1158.57,
+          "n": 4
+        }
+      }
+    },
+    {
+      "revision": "47ed8aae66aaa69b81c7e549710682fe6ac6cb2f",
+      "seconds_requested": 120,
+      "elapsed_seconds": 121.44475358,
+      "counter": {
+        "admitted": 148,
+        "completed": 111,
+        "intentional_failures": 37,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1182085
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 37,
+      "sampled_depth_two_fraction": 0.2087,
+      "submit_to_job_ms_by_app": {
+        "grid-b": {
+          "p50": 803.99,
+          "max": 1258.02,
+          "n": 19
+        },
+        "mail-b": {
+          "p50": 1118.31,
+          "max": 1260.14,
+          "n": 19
+        },
+        "grid-a": {
+          "p50": 981.61,
+          "max": 1249,
+          "n": 18
+        },
+        "mail-a": {
+          "p50": 956.58,
+          "max": 1265.76,
+          "n": 18
+        }
+      }
+    }
+  ],
+  "strict_soak": [
+    {
+      "target_duration_seconds": 5,
+      "elapsed_seconds": 5.001,
+      "totals": {
+        "completed": 41
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 22,
+          "successes_per_wall_second": 4.399,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 8,
+            "mail-heavy": 2
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.358,
+            "p95_ms": 20.543,
+            "p99_ms": 20.864,
+            "max_ms": 20.864,
+            "n": 22
+          },
+          "end_to_end": {
+            "p50_ms": 124.576,
+            "p95_ms": 128.139,
+            "p99_ms": 128.638,
+            "max_ms": 128.638,
+            "n": 22
+          }
+        },
+        "mailcraft": {
+          "success_count": 19,
+          "successes_per_wall_second": 3.799,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 2,
+            "mail-heavy": 5
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.336,
+            "p95_ms": 20.48,
+            "p99_ms": 20.48,
+            "max_ms": 20.48,
+            "n": 19
+          },
+          "end_to_end": {
+            "p50_ms": 124.763,
+            "p95_ms": 128.347,
+            "p99_ms": 128.347,
+            "max_ms": 128.347,
+            "n": 19
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 30,
+      "elapsed_seconds": 30.014,
+      "totals": {
+        "completed": 243
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 121,
+          "successes_per_wall_second": 4.031,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 44,
+            "grid-heavy": 44,
+            "mail-heavy": 9
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.335,
+            "p95_ms": 20.587,
+            "p99_ms": 20.831,
+            "max_ms": 20.903,
+            "n": 121
+          },
+          "end_to_end": {
+            "p50_ms": 125.096,
+            "p95_ms": 128.448,
+            "p99_ms": 227.186,
+            "max_ms": 228.19,
+            "n": 121
+          }
+        },
+        "mailcraft": {
+          "success_count": 122,
+          "successes_per_wall_second": 4.065,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 9,
+            "mail-heavy": 43
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.329,
+            "p95_ms": 20.629,
+            "p99_ms": 20.79,
+            "max_ms": 20.888,
+            "n": 122
+          },
+          "end_to_end": {
+            "p50_ms": 124.992,
+            "p95_ms": 128.367,
+            "p99_ms": 129.13,
+            "max_ms": 129.593,
+            "n": 122
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 120,
+      "elapsed_seconds": 120.008,
+      "totals": {
+        "completed": 981
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 487,
+          "successes_per_wall_second": 4.058,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 177,
+            "grid-heavy": 180,
+            "mail-heavy": 34
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.343,
+            "p95_ms": 20.602,
+            "p99_ms": 20.948,
+            "max_ms": 22.376,
+            "n": 487
+          },
+          "end_to_end": {
+            "p50_ms": 125.18,
+            "p95_ms": 128.741,
+            "p99_ms": 228.987,
+            "max_ms": 230.129,
+            "n": 487
+          }
+        },
+        "mailcraft": {
+          "success_count": 494,
+          "successes_per_wall_second": 4.116,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 181,
+            "grid-heavy": 34,
+            "mail-heavy": 183
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.332,
+            "p95_ms": 20.558,
+            "p99_ms": 20.876,
+            "max_ms": 22.366,
+            "n": 494
+          },
+          "end_to_end": {
+            "p50_ms": 124.983,
+            "p95_ms": 128.453,
+            "p99_ms": 128.787,
+            "max_ms": 129.767,
+            "n": 494
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 600,
+      "elapsed_seconds": 600.002,
+      "totals": {
+        "completed": 4911
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 2438,
+          "successes_per_wall_second": 4.063,
+          "outcomes_by_window": {
+            "steady": 477,
+            "burst": 895,
+            "grid-heavy": 896,
+            "mail-heavy": 170
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.324,
+            "p95_ms": 20.582,
+            "p99_ms": 20.922,
+            "max_ms": 25.908,
+            "n": 2438
+          },
+          "end_to_end": {
+            "p50_ms": 125.018,
+            "p95_ms": 128.706,
+            "p99_ms": 229.808,
+            "max_ms": 233.564,
+            "n": 2438
+          }
+        },
+        "mailcraft": {
+          "success_count": 2473,
+          "successes_per_wall_second": 4.122,
+          "outcomes_by_window": {
+            "steady": 477,
+            "burst": 912,
+            "grid-heavy": 170,
+            "mail-heavy": 914
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.322,
+            "p95_ms": 20.594,
+            "p99_ms": 20.926,
+            "max_ms": 26.004,
+            "n": 2473
+          },
+          "end_to_end": {
+            "p50_ms": 124.953,
+            "p95_ms": 128.464,
+            "p99_ms": 129.101,
+            "max_ms": 129.927,
+            "n": 2473
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "unclassified_submissions": 0
+    }
+  ],
+  "dependencies": {
+    "npm-all.json": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "warnings": {}
+    },
+    "npm-production.json": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "warnings": {}
+    },
+    "rust-root.json": {
+      "vulnerabilities": 0,
+      "warnings": {
+        "unmaintained": 7,
+        "unsound": 1,
+        "yanked": 4
+      }
+    },
+    "rust-craft.json": {
+      "vulnerabilities": 0,
+      "warnings": {
+        "unmaintained": 1
+      }
+    }
+  }
+}
