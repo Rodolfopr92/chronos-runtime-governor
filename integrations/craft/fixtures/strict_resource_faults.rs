@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 const MIB: usize = 1024 * 1024;
 const HOLD: Duration = Duration::from_secs(12);
 fn marker(name: &str) {
-    eprintln!("QARES worker {name}");
+    // Emit one short record to the shared stderr pipe; formatted output can
+    // split into multiple writes and interleave across child processes.
+    let line = format!("QARES worker {name}\n");
+    io::stderr().write_all(line.as_bytes()).expect("write fixture marker");
 }
 
 fn consume_memory() {
