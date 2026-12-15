@@ -1,0 +1,403 @@
+{
+  "revision": "d749a3bcb0619c0aa586fec8843ab539091da821",
+  "fifo": [
+    {
+      "seconds_requested": 5,
+      "elapsed_seconds": 7.791600278000004,
+      "counter": {
+        "admitted": 8,
+        "completed": 6,
+        "intentional_failures": 2,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1098785
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 2,
+      "queue_depth_two_sum_ms": 1308.79,
+      "observed_fraction": 0.168,
+      "submit_to_job_ms_p50_max": {
+        "grid-b": {
+          "p50": 706.73,
+          "max": 706.73,
+          "n": 1
+        },
+        "mail-b": {
+          "p50": 943.94,
+          "max": 1097.08,
+          "n": 2
+        },
+        "grid-a": {
+          "p50": 1112.03,
+          "max": 1112.03,
+          "n": 1
+        }
+      }
+    },
+    {
+      "seconds_requested": 30,
+      "elapsed_seconds": 31.09245884699999,
+      "counter": {
+        "admitted": 36,
+        "completed": 27,
+        "intentional_failures": 9,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1122632
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 9,
+      "queue_depth_two_sum_ms": 5998.86,
+      "observed_fraction": 0.193,
+      "submit_to_job_ms_p50_max": {
+        "grid-b": {
+          "p50": 801.43,
+          "max": 1129.44,
+          "n": 5
+        },
+        "mail-b": {
+          "p50": 1109.6,
+          "max": 1210.49,
+          "n": 5
+        },
+        "grid-a": {
+          "p50": 1005.45,
+          "max": 1234.2,
+          "n": 4
+        },
+        "mail-a": {
+          "p50": 957.04,
+          "max": 1219.63,
+          "n": 4
+        }
+      }
+    },
+    {
+      "seconds_requested": 120,
+      "elapsed_seconds": 122.65128587800001,
+      "counter": {
+        "admitted": 148,
+        "completed": 111,
+        "intentional_failures": 37,
+        "peak_waiting": 2,
+        "max_wait_us_reported": 1177835
+      },
+      "slots_recovered": 8,
+      "worker_cgroups_remaining": 0,
+      "rounds": 37,
+      "queue_depth_two_sum_ms": 24749.94,
+      "observed_fraction": 0.202,
+      "submit_to_job_ms_p50_max": {
+        "grid-b": {
+          "p50": 805.32,
+          "max": 1240.67,
+          "n": 19
+        },
+        "mail-b": {
+          "p50": 1089.6,
+          "max": 1233.45,
+          "n": 19
+        },
+        "grid-a": {
+          "p50": 954.46,
+          "max": 1236.98,
+          "n": 18
+        },
+        "mail-a": {
+          "p50": 950.13,
+          "max": 1245.46,
+          "n": 18
+        }
+      }
+    }
+  ],
+  "strict_soak": [
+    {
+      "target_duration_seconds": 5,
+      "elapsed_seconds": 5.005,
+      "totals": {
+        "completed": 41
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 22,
+          "successes_per_wall_second": 4.396,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 8,
+            "mail-heavy": 2
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.293,
+            "p95_ms": 20.404,
+            "p99_ms": 20.444,
+            "max_ms": 20.444,
+            "n": 22
+          },
+          "end_to_end": {
+            "p50_ms": 123.979,
+            "p95_ms": 128.592,
+            "p99_ms": 129.205,
+            "max_ms": 129.205,
+            "n": 22
+          }
+        },
+        "mailcraft": {
+          "success_count": 19,
+          "successes_per_wall_second": 3.796,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 2,
+            "mail-heavy": 5
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.299,
+            "p95_ms": 20.581,
+            "p99_ms": 20.581,
+            "max_ms": 20.581,
+            "n": 19
+          },
+          "end_to_end": {
+            "p50_ms": 124.903,
+            "p95_ms": 129.592,
+            "p99_ms": 129.592,
+            "max_ms": 129.592,
+            "n": 19
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 30,
+      "elapsed_seconds": 30.009,
+      "totals": {
+        "completed": 247
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 125,
+          "successes_per_wall_second": 4.165,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 46,
+            "mail-heavy": 9
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.267,
+            "p95_ms": 20.422,
+            "p99_ms": 21.495,
+            "max_ms": 21.884,
+            "n": 125
+          },
+          "end_to_end": {
+            "p50_ms": 124.671,
+            "p95_ms": 128.263,
+            "p99_ms": 128.869,
+            "max_ms": 129.253,
+            "n": 125
+          }
+        },
+        "mailcraft": {
+          "success_count": 122,
+          "successes_per_wall_second": 4.065,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 9,
+            "mail-heavy": 43
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.261,
+            "p95_ms": 20.464,
+            "p99_ms": 21.451,
+            "max_ms": 21.964,
+            "n": 122
+          },
+          "end_to_end": {
+            "p50_ms": 124.637,
+            "p95_ms": 128.134,
+            "p99_ms": 128.47,
+            "max_ms": 128.649,
+            "n": 122
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 120,
+      "elapsed_seconds": 120.006,
+      "totals": {
+        "completed": 991
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 496,
+          "successes_per_wall_second": 4.133,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 182,
+            "grid-heavy": 183,
+            "mail-heavy": 35
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.27,
+            "p95_ms": 20.556,
+            "p99_ms": 20.728,
+            "max_ms": 22.085,
+            "n": 496
+          },
+          "end_to_end": {
+            "p50_ms": 124.698,
+            "p95_ms": 128.286,
+            "p99_ms": 128.522,
+            "max_ms": 129.024,
+            "n": 496
+          }
+        },
+        "mailcraft": {
+          "success_count": 495,
+          "successes_per_wall_second": 4.125,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 182,
+            "grid-heavy": 34,
+            "mail-heavy": 183
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.262,
+            "p95_ms": 20.529,
+            "p99_ms": 20.982,
+            "max_ms": 22.045,
+            "n": 495
+          },
+          "end_to_end": {
+            "p50_ms": 124.637,
+            "p95_ms": 128.345,
+            "p99_ms": 129.128,
+            "max_ms": 129.583,
+            "n": 495
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0
+    },
+    {
+      "target_duration_seconds": 600,
+      "elapsed_seconds": 600.003,
+      "totals": {
+        "completed": 4952
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 2478,
+          "successes_per_wall_second": 4.13,
+          "outcomes_by_window": {
+            "steady": 477,
+            "burst": 914,
+            "grid-heavy": 916,
+            "mail-heavy": 171
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.281,
+            "p95_ms": 20.62,
+            "p99_ms": 21.456,
+            "max_ms": 27.117,
+            "n": 2478
+          },
+          "end_to_end": {
+            "p50_ms": 124.714,
+            "p95_ms": 128.319,
+            "p99_ms": 128.878,
+            "max_ms": 226.222,
+            "n": 2478
+          }
+        },
+        "mailcraft": {
+          "success_count": 2474,
+          "successes_per_wall_second": 4.123,
+          "outcomes_by_window": {
+            "steady": 477,
+            "burst": 915,
+            "grid-heavy": 171,
+            "mail-heavy": 911
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.272,
+            "p95_ms": 20.681,
+            "p99_ms": 21.693,
+            "max_ms": 29.26,
+            "n": 2474
+          },
+          "end_to_end": {
+            "p50_ms": 124.727,
+            "p95_ms": 128.297,
+            "p99_ms": 129.27,
+            "max_ms": 139.198,
+            "n": 2474
+          }
+        }
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0
+    }
+  ],
+  "deps": {
+    "npm-all.json": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "warnings": {}
+    },
+    "npm-production.json": {
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "warnings": {}
+    },
+    "rust-root.json": {
+      "vulnerabilities": 0,
+      "warnings": {
+        "unmaintained": 7,
+        "unsound": 1,
+        "yanked": 4
+      }
+    },
+    "rust-craft.json": {
+      "vulnerabilities": 0,
+      "warnings": {
+        "unmaintained": 1
+      }
+    }
+  },
+  "sha256": {
+    "fifo": "919c46d97c64d8edba977d732a8dda6eddbd651cd03313e6263df3937ed2554d",
+    "strict": "ce47e14ebede8e51746bc4cdab60395e4cb68f7c6dc99c2d9f91aaa774c8913e",
+    "deps": "eef1c5db3bd1f9b8621a9de069309b1eaba5c8b40e76145db2788bc853862848"
+  }
+}
