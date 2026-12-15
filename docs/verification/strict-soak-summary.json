@@ -1,0 +1,433 @@
+{
+  "verified_source_commit": "4395ef60bff8eabc2d21fc1ac791c6b98345dd5e",
+  "workflow_run_id": 49429151488,
+  "artifact_id": 16828379601,
+  "total": 6229,
+  "runs": [
+    {
+      "git_head": "4395ef60bff8eabc2d21fc1ac791c6b98345dd5e",
+      "status": "PASS",
+      "target_duration_seconds": 5,
+      "elapsed_seconds": 5.008,
+      "submitted_by_app": {
+        "gridcraft": 22,
+        "mailcraft": 19
+      },
+      "totals": {
+        "completed": 41
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 22,
+          "successes_per_wall_second": 4.393,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 8,
+            "mail-heavy": 2
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.285,
+            "p95_ms": 20.632,
+            "p99_ms": 20.693,
+            "max_ms": 20.693,
+            "n": 22
+          },
+          "end_to_end": {
+            "p50_ms": 124.44,
+            "p95_ms": 127.979,
+            "p99_ms": 128.153,
+            "max_ms": 128.153,
+            "n": 22
+          }
+        },
+        "mailcraft": {
+          "success_count": 19,
+          "successes_per_wall_second": 3.794,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 2,
+            "mail-heavy": 5
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.262,
+            "p95_ms": 20.543,
+            "p99_ms": 20.543,
+            "max_ms": 20.543,
+            "n": 19
+          },
+          "end_to_end": {
+            "p50_ms": 124.325,
+            "p95_ms": 128.042,
+            "p99_ms": 128.042,
+            "max_ms": 128.042,
+            "n": 19
+          }
+        }
+      },
+      "admission_after": {
+        "waiting": 0,
+        "admitted": 41,
+        "rejected": 0,
+        "timed_out": 0,
+        "abandoned": 0,
+        "peak_waiting": 0,
+        "max_wait_usec": 0
+      },
+      "state_after": {
+        "slots": 8,
+        "memory_mib": 512,
+        "completed": 41,
+        "failed": 0,
+        "cancelled": 0,
+        "timed_out": 0,
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        }
+      },
+      "worker_groups": {
+        "observations": 41,
+        "peak_charged_memory_bytes": 1724416,
+        "cpu_usec": 966648,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 1028,
+        "memory_pressure_some_usec": 0
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0,
+      "max_authority_rss_kib": 5432
+    },
+    {
+      "git_head": "4395ef60bff8eabc2d21fc1ac791c6b98345dd5e",
+      "status": "PASS",
+      "target_duration_seconds": 30,
+      "elapsed_seconds": 30.007,
+      "submitted_by_app": {
+        "gridcraft": 125,
+        "mailcraft": 122
+      },
+      "totals": {
+        "completed": 247
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 125,
+          "successes_per_wall_second": 4.166,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 46,
+            "mail-heavy": 9
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.247,
+            "p95_ms": 20.497,
+            "p99_ms": 20.747,
+            "max_ms": 20.815,
+            "n": 125
+          },
+          "end_to_end": {
+            "p50_ms": 125.15,
+            "p95_ms": 128.834,
+            "p99_ms": 129.447,
+            "max_ms": 129.847,
+            "n": 125
+          }
+        },
+        "mailcraft": {
+          "success_count": 122,
+          "successes_per_wall_second": 4.066,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 9,
+            "mail-heavy": 43
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.232,
+            "p95_ms": 20.5,
+            "p99_ms": 20.57,
+            "max_ms": 20.678,
+            "n": 122
+          },
+          "end_to_end": {
+            "p50_ms": 125.256,
+            "p95_ms": 128.677,
+            "p99_ms": 128.933,
+            "max_ms": 129.202,
+            "n": 122
+          }
+        }
+      },
+      "admission_after": {
+        "waiting": 0,
+        "admitted": 247,
+        "rejected": 0,
+        "timed_out": 0,
+        "abandoned": 0,
+        "peak_waiting": 0,
+        "max_wait_usec": 0
+      },
+      "state_after": {
+        "slots": 8,
+        "memory_mib": 512,
+        "completed": 247,
+        "failed": 0,
+        "cancelled": 0,
+        "timed_out": 0,
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        }
+      },
+      "worker_groups": {
+        "observations": 247,
+        "peak_charged_memory_bytes": 1957888,
+        "cpu_usec": 5527882,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 8904,
+        "memory_pressure_some_usec": 0
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0,
+      "max_authority_rss_kib": 5564
+    },
+    {
+      "git_head": "4395ef60bff8eabc2d21fc1ac791c6b98345dd5e",
+      "status": "PASS",
+      "target_duration_seconds": 120,
+      "elapsed_seconds": 120.007,
+      "submitted_by_app": {
+        "gridcraft": 494,
+        "mailcraft": 494
+      },
+      "totals": {
+        "completed": 988
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 494,
+          "successes_per_wall_second": 4.116,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 181,
+            "grid-heavy": 183,
+            "mail-heavy": 34
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.208,
+            "p95_ms": 20.513,
+            "p99_ms": 20.681,
+            "max_ms": 21.203,
+            "n": 494
+          },
+          "end_to_end": {
+            "p50_ms": 124.848,
+            "p95_ms": 128.544,
+            "p99_ms": 129.469,
+            "max_ms": 226.553,
+            "n": 494
+          }
+        },
+        "mailcraft": {
+          "success_count": 494,
+          "successes_per_wall_second": 4.116,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 182,
+            "grid-heavy": 34,
+            "mail-heavy": 182
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.208,
+            "p95_ms": 20.528,
+            "p99_ms": 20.729,
+            "max_ms": 21.283,
+            "n": 494
+          },
+          "end_to_end": {
+            "p50_ms": 124.787,
+            "p95_ms": 128.281,
+            "p99_ms": 128.822,
+            "max_ms": 129.519,
+            "n": 494
+          }
+        }
+      },
+      "admission_after": {
+        "waiting": 0,
+        "admitted": 988,
+        "rejected": 0,
+        "timed_out": 0,
+        "abandoned": 0,
+        "peak_waiting": 0,
+        "max_wait_usec": 0
+      },
+      "state_after": {
+        "slots": 8,
+        "memory_mib": 512,
+        "completed": 988,
+        "failed": 0,
+        "cancelled": 0,
+        "timed_out": 0,
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        }
+      },
+      "worker_groups": {
+        "observations": 988,
+        "peak_charged_memory_bytes": 1974272,
+        "cpu_usec": 21828063,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 23325,
+        "memory_pressure_some_usec": 0
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0,
+      "max_authority_rss_kib": 5520
+    },
+    {
+      "git_head": "4395ef60bff8eabc2d21fc1ac791c6b98345dd5e",
+      "status": "PASS",
+      "target_duration_seconds": 600,
+      "elapsed_seconds": 600.007,
+      "submitted_by_app": {
+        "gridcraft": 2477,
+        "mailcraft": 2476
+      },
+      "totals": {
+        "completed": 4953
+      },
+      "per_app": {
+        "gridcraft": {
+          "success_count": 2477,
+          "successes_per_wall_second": 4.128,
+          "outcomes_by_window": {
+            "steady": 476,
+            "burst": 915,
+            "grid-heavy": 916,
+            "mail-heavy": 170
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.185,
+            "p95_ms": 20.458,
+            "p99_ms": 20.6,
+            "max_ms": 21.746,
+            "n": 2477
+          },
+          "end_to_end": {
+            "p50_ms": 124.726,
+            "p95_ms": 128.327,
+            "p99_ms": 128.941,
+            "max_ms": 130.04,
+            "n": 2477
+          }
+        },
+        "mailcraft": {
+          "success_count": 2476,
+          "successes_per_wall_second": 4.127,
+          "outcomes_by_window": {
+            "steady": 476,
+            "burst": 915,
+            "grid-heavy": 170,
+            "mail-heavy": 915
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.173,
+            "p95_ms": 20.446,
+            "p99_ms": 20.6,
+            "max_ms": 21.531,
+            "n": 2476
+          },
+          "end_to_end": {
+            "p50_ms": 124.795,
+            "p95_ms": 128.354,
+            "p99_ms": 128.993,
+            "max_ms": 129.598,
+            "n": 2476
+          }
+        }
+      },
+      "admission_after": {
+        "waiting": 0,
+        "admitted": 4953,
+        "rejected": 0,
+        "timed_out": 0,
+        "abandoned": 0,
+        "peak_waiting": 0,
+        "max_wait_usec": 0
+      },
+      "state_after": {
+        "slots": 8,
+        "memory_mib": 512,
+        "completed": 4953,
+        "failed": 0,
+        "cancelled": 0,
+        "timed_out": 0,
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        }
+      },
+      "worker_groups": {
+        "observations": 4953,
+        "peak_charged_memory_bytes": 1974272,
+        "cpu_usec": 107148093,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 117610,
+        "memory_pressure_some_usec": 0
+      },
+      "remaining_worker_groups": [],
+      "remaining_runtime_files": [],
+      "remaining_visible_staging_entries": [],
+      "unclassified_submissions": 0,
+      "max_authority_rss_kib": 5632
+    }
+  ],
+  "zip_sha256": "574f52b397650e2431301ae7fb0074cafd8c527af2949a187f407faf888b3060"
+}
