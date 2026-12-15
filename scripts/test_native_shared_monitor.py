@@ -102,7 +102,42 @@ def profile(generation):
 
 
 
-def verify_live_queue(route, generation, cgroup, connect_button):
+def connect_and_observe_queue(route, started):
+    """Observe the normal UI click/render path in one WebDriver operation."""
+    # Budget inside the real admission deadline; do not extend service policy.
+    budget = max(0, min(1.55, started + 1.65 - time.monotonic()))
+    assert budget >= .15, "queue observation budget exhausted before connecting"
+    script = """
+        const [selector, expected, budget, done] = arguments;
+        const panel = document.querySelector(selector);
+        if (!panel) { done({clicked: false, labels: []}); return; }
+        const button = Array.from(panel.querySelectorAll("button"))
+            .find(node => node.textContent.trim() === "Connect shared service monitor");
+        if (!button) { done({clicked: false, labels: []}); return; }
+        let timer, finished = false;
+        const labels = () => expected.filter(value => panel.innerText.includes(value));
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            observer.disconnect();
+            clearTimeout(timer);
+            done({clicked: true, labels: labels()});
+        };
+        const observer = new MutationObserver(() => {
+            if (labels().length === expected.length) finish();
+        });
+        observer.observe(panel, {subtree: true, childList: true, characterData: true});
+        timer = setTimeout(finish, budget);
+        button.click();
+    """
+    expected = ["6 global slots", "1 completed", "1 waiting for admission"]
+    observation = driver_request("POST", route + "/execute/async",
+                                 {"script": script, "args": [PANEL, expected, int(budget * 1000)]},
+                                 timeout=budget + .25)
+    return observation, expected
+
+
+def verify_live_queue(route, generation, cgroup):
     # Holder delays are compiled only into the disposable fixture binary.
     # The authority, cgroup policy, and WebView are production builds.
     with ExitStack() as stack:
@@ -132,8 +167,15 @@ def verify_live_queue(route, generation, cgroup, connect_button):
         # The production panel refreshes every two seconds, the same window
         # as admission. Connect while a real request is queued so the initial
         # refresh observes it immediately, independent of the timer phase.
-        driver_request("POST", f"{route}/element/{connect_button}/click", {})
-        panel_status(route, "6 global slots", "1 completed", "1 waiting for admission", seconds=1.7)
+        observation, expected = connect_and_observe_queue(route, started)
+        if observation != {"clicked": True, "labels": expected}:
+            admission = monitor(generation, "admission")
+            state = monitor(generation, "monitor")
+            raise AssertionError(
+                f"live queue not rendered: observation={observation!r}; "
+                f"elapsed_ms={(time.monotonic()-started)*1e3:.1f}; "
+                f"waiting={admission[0]} timeouts_delta={admission[3]-before[3]} state={state!r}"
+            )
         print("native_monitor authorized_connection=1 read_only_denial=1 live_counter=1", flush=True)
         observed = time.monotonic()
         stopped_group, stopped_reader, stopped_id = held[0]
@@ -200,12 +242,9 @@ def main():
             }}})
             route = "/session/" + value["sessionId"]
             panel_status(route, "Connect shared service monitor")
-            button = driver_request("POST", route + "/element", {
-                "using": "css selector", "value": PANEL + " button",
-            })[ELEMENT]
             profile(first_generation)
             assert monitor(first_generation, "monitor") == (8, 512, 1, 0, 0, 0)
-            verify_live_queue(route, first_generation, cgroup, button)
+            verify_live_queue(route, first_generation, cgroup)
             print("native_monitor queue_visible=1 queued_job_completed=1 capacity_recovered=1", flush=True)
             verify_stale_recovery(route, first_service)
             print("native_monitor stale=1 resume=1", flush=True)
