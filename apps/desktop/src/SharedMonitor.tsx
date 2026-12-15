@@ -51,7 +51,8 @@ export default function SharedMonitor() {
       }
     } catch {
       if (generation.current === epoch) {
-        setSnapshot(null);
+        // Keep only the last successfully authorized snapshot, visibly stale.
+        // A failed poll never supplies data; explicit disconnect clears it.
         setError("Shared service unavailable or monitor not authorized.");
       }
     } finally { inFlight.current = false; }
@@ -84,7 +85,7 @@ export default function SharedMonitor() {
       {enabled && error && <span role="alert">{error}</span>}
       {enabled && snapshot && (
         <div>
-          <p>Last received: {new Date(snapshot.receivedAt).toLocaleTimeString()} · {now - received.current > 6000 ? "Stale observation" : "Recent observation"}</p>
+          <p>Last received: {new Date(snapshot.receivedAt).toLocaleTimeString()} · {error || now - received.current > 6000 ? "Stale observation" : "Recent observation"}</p>
           {restarted && <p role="status">Authority restarted; counters belong to the new session.</p>}
           <p>{snapshot.availableSlots} global slots · {snapshot.availableMemoryMib} MiB admission capacity</p>
           <p>{snapshot.completed} completed · {snapshot.failed} failed · {snapshot.cancelled} cancelled · {snapshot.timedOut} timed out</p>

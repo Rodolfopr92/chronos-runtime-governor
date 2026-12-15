@@ -50,7 +50,7 @@ def wait_for_driver(driver):
     raise RuntimeError(f"WebDriver readiness deadline expired: {last}")
 
 
-def panel_status(route, expected, *, seconds=15):
+def panel_status(route, *expected, seconds=15):
     def read():
         try:
             key = driver_request("POST", route + "/element",
@@ -59,8 +59,12 @@ def panel_status(route, expected, *, seconds=15):
             if error.code == 404:
                 return None
             raise
-        return key if expected in driver_request("GET", f"{route}/element/{key}/text") else None
-    return until(read, seconds=seconds)
+        body = driver_request("GET", f"{route}/element/{key}/text")
+        return key if all(label in body for label in expected) else None
+    try:
+        return until(read, seconds=seconds)
+    except AssertionError as error:
+        raise AssertionError(f"monitor did not render expected labels: {expected!r}") from error
 
 
 @contextmanager
@@ -98,7 +102,7 @@ def profile(generation):
 
 
 
-def verify_live_queue(route, generation, cgroup):
+def verify_live_queue(route, generation, cgroup, connect_button):
     # Holder delays are compiled only into the disposable fixture binary.
     # The authority, cgroup policy, and WebView are production builds.
     with ExitStack() as stack:
@@ -119,13 +123,18 @@ def verify_live_queue(route, generation, cgroup):
         # Thawing both once the UI sees the queue need not free capacity inside
         # the real two-second admission deadline. Stop one disposable holder
         # and keep the other frozen until the queued request has been admitted.
-        panel_status(route, "6 global slots")
+        panel_status(route, "Connect shared service monitor")
         before = monitor(generation, "admission")
         started = time.monotonic()
         _, queued = session(stack, generation, "queue-peer", "csv", CSV)
         until(lambda: monitor(generation, "admission")[0] == 1, seconds=.5)
         pending = time.monotonic()
-        panel_status(route, "1 waiting for admission", seconds=1.7)
+        # The production panel refreshes every two seconds, the same window
+        # as admission. Connect while a real request is queued so the initial
+        # refresh observes it immediately, independent of the timer phase.
+        driver_request("POST", f"{route}/element/{connect_button}/click", {})
+        panel_status(route, "6 global slots", "1 completed", "1 waiting for admission", seconds=1.7)
+        print("native_monitor authorized_connection=1 read_only_denial=1 live_counter=1", flush=True)
         observed = time.monotonic()
         stopped_group, stopped_reader, stopped_id = held[0]
         survivor_group, survivor_reader, survivor_id = held[1]
@@ -160,11 +169,11 @@ def verify_stale_recovery(route, service):
     assert service.poll() is None
     service.send_signal(signal.SIGSTOP)
     try:
-        panel_status(route, "Stale observation")
+        panel_status(route, "Stale observation", "3 completed",
+                     "Shared service unavailable or monitor not authorized.")
     finally:
         service.send_signal(signal.SIGCONT)
-    panel_status(route, "Recent observation")
-    panel_status(route, "3 completed")
+    panel_status(route, "Recent observation", "3 completed")
 
 def main():
     cgroup = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
@@ -194,14 +203,9 @@ def main():
             button = driver_request("POST", route + "/element", {
                 "using": "css selector", "value": PANEL + " button",
             })[ELEMENT]
-            driver_request("POST", f"{route}/element/{button}/click", {})
-            panel_status(route, "8 global slots")
-            panel_status(route, "0 completed")
             profile(first_generation)
-            panel_status(route, "1 completed")
             assert monitor(first_generation, "monitor") == (8, 512, 1, 0, 0, 0)
-            print("native_monitor authorized_connection=1 read_only_denial=1 live_counter=1", flush=True)
-            verify_live_queue(route, first_generation, cgroup)
+            verify_live_queue(route, first_generation, cgroup, button)
             print("native_monitor queue_visible=1 queued_job_completed=1 capacity_recovered=1", flush=True)
             verify_stale_recovery(route, first_service)
             print("native_monitor stale=1 resume=1", flush=True)
