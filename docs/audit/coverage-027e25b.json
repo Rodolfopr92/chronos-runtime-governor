@@ -1,0 +1,348 @@
+{
+  "source": "027e25b2d97d2bef74b5e4a0bf510df72416de8d",
+  "rustc": "1.100.1",
+  "tool": "cargo-llvm-cov 0.9.4",
+  "command": "cargo llvm-cov --locked -p chronos-core -p chronos-client --summary-only --json --output-path coverage.json",
+  "scope": "locally compiled tracked audit candidate source tree; core and default SDK; excludes ignored cases, desktop, Craft and Office; branch data not collected",
+  "totals": {
+    "branches": {
+      "count": 0,
+      "covered": 0,
+      "notcovered": 0,
+      "percent": 0
+    },
+    "functions": {
+      "count": 312,
+      "covered": 242,
+      "percent": 77.56410256410257
+    },
+    "instantiations": {
+      "count": 916,
+      "covered": 563,
+      "percent": 61.46288209606987
+    },
+    "lines": {
+      "count": 2793,
+      "covered": 2226,
+      "percent": 79.69924812030075
+    },
+    "mcdc": {
+      "count": 0,
+      "covered": 0,
+      "notcovered": 0,
+      "percent": 0
+    },
+    "regions": {
+      "count": 2935,
+      "covered": 2216,
+      "notcovered": 719,
+      "percent": 75.50255536626916
+    }
+  },
+  "files": [
+    {
+      "file": "crates/chronos-client/src/lib.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 5,
+          "covered": 2,
+          "percent": 40.0
+        },
+        "instantiations": {
+          "count": 5,
+          "covered": 2,
+          "percent": 40.0
+        },
+        "lines": {
+          "count": 32,
+          "covered": 8,
+          "percent": 25.0
+        },
+        "regions": {
+          "count": 34,
+          "covered": 8,
+          "notcovered": 26,
+          "percent": 23.52941176470588
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-client/src/linux.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 65,
+          "covered": 29,
+          "percent": 44.61538461538462
+        },
+        "instantiations": {
+          "count": 65,
+          "covered": 29,
+          "percent": 44.61538461538462
+        },
+        "lines": {
+          "count": 732,
+          "covered": 356,
+          "percent": 48.63387978142077
+        },
+        "regions": {
+          "count": 859,
+          "covered": 394,
+          "notcovered": 465,
+          "percent": 45.86728754365541
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/config.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 2,
+          "covered": 2,
+          "percent": 100.0
+        },
+        "instantiations": {
+          "count": 4,
+          "covered": 4,
+          "percent": 100.0
+        },
+        "lines": {
+          "count": 16,
+          "covered": 16,
+          "percent": 100.0
+        },
+        "regions": {
+          "count": 7,
+          "covered": 7,
+          "notcovered": 0,
+          "percent": 100.0
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/governor.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 93,
+          "covered": 83,
+          "percent": 89.24731182795699
+        },
+        "instantiations": {
+          "count": 366,
+          "covered": 210,
+          "percent": 57.377049180327866
+        },
+        "lines": {
+          "count": 748,
+          "covered": 696,
+          "percent": 93.04812834224599
+        },
+        "regions": {
+          "count": 755,
+          "covered": 695,
+          "notcovered": 60,
+          "percent": 92.05298013245032
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/health.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 50,
+          "covered": 45,
+          "percent": 90.0
+        },
+        "instantiations": {
+          "count": 104,
+          "covered": 77,
+          "percent": 74.03846153846155
+        },
+        "lines": {
+          "count": 456,
+          "covered": 398,
+          "percent": 87.28070175438597
+        },
+        "regions": {
+          "count": 544,
+          "covered": 429,
+          "notcovered": 115,
+          "percent": 78.86029411764706
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/policy.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 3,
+          "covered": 3,
+          "percent": 100.0
+        },
+        "instantiations": {
+          "count": 3,
+          "covered": 3,
+          "percent": 100.0
+        },
+        "lines": {
+          "count": 68,
+          "covered": 68,
+          "percent": 100.0
+        },
+        "regions": {
+          "count": 64,
+          "covered": 64,
+          "notcovered": 0,
+          "percent": 100.0
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/sampler.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 23,
+          "covered": 22,
+          "percent": 95.65217391304348
+        },
+        "instantiations": {
+          "count": 34,
+          "covered": 22,
+          "percent": 64.70588235294117
+        },
+        "lines": {
+          "count": 183,
+          "covered": 173,
+          "percent": 94.53551912568307
+        },
+        "regions": {
+          "count": 195,
+          "covered": 182,
+          "notcovered": 13,
+          "percent": 93.33333333333333
+        }
+      }
+    },
+    {
+      "file": "crates/chronos-core/src/workspace.rs",
+      "summary": {
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0.0
+        },
+        "functions": {
+          "count": 71,
+          "covered": 56,
+          "percent": 78.87323943661971
+        },
+        "instantiations": {
+          "count": 335,
+          "covered": 216,
+          "percent": 64.4776119402985
+        },
+        "lines": {
+          "count": 558,
+          "covered": 511,
+          "percent": 91.57706093189965
+        },
+        "regions": {
+          "count": 477,
+          "covered": 437,
+          "notcovered": 40,
+          "percent": 91.61425576519916
+        }
+      }
+    }
+  ]
+}
