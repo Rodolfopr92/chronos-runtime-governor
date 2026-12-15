@@ -757,6 +757,42 @@ mod tests {
         contender.try_lock().unwrap();
     }
 
+    // Invoked by the lifecycle test in a separate process, never in production.
+    #[test]
+    #[ignore = "subprocess fixture for the cross-process lifecycle test"]
+    fn lifecycle_lock_probe() {
+        let lock_path = std::env::var_os("CHRONOS_LIFECYCLE_LOCK_PROBE").unwrap();
+        let lock = OpenOptions::new().write(true).open(lock_path).unwrap();
+        let mode = std::env::var("CHRONOS_LIFECYCLE_LOCK_EXPECTED").unwrap();
+        match mode.as_str() {
+            "held" => assert!(matches!(
+                lock.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            )),
+            "released" => lock.try_lock().unwrap(),
+            _ => panic!("unknown lock fixture mode"),
+        }
+    }
+
+    fn check_lock_in_child(lock_path: &Path, mode: &str) {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "service::tests::lifecycle_lock_probe",
+            ])
+            .env("CHRONOS_LIFECYCLE_LOCK_PROBE", lock_path)
+            .env("CHRONOS_LIFECYCLE_LOCK_EXPECTED", mode)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "lock probe {mode}: {stdout} {}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+
     #[test]
     fn incomplete_drain_keeps_singleton_while_runtime_owns_worker() {
         let parent = tempfile::tempdir().unwrap();
@@ -765,7 +801,6 @@ mod tests {
         std::fs::write(&current, b"test").unwrap();
         let lock = File::create(&lock_path).unwrap();
         lock.try_lock().unwrap();
-        let contender = OpenOptions::new().write(true).open(lock_path).unwrap();
         let directory = tempfile::tempdir_in(parent.path()).unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
@@ -819,10 +854,11 @@ mod tests {
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         drain_tx.send(()).unwrap();
         incomplete_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(contender.try_lock().is_err());
+        check_lock_in_child(&lock_path, "held");
         release_tx.send(()).unwrap();
         worker.join().unwrap();
-        contender.try_lock().unwrap();
+        assert!(!parent.path().join("current").exists());
+        check_lock_in_child(&lock_path, "released");
     }
 
     #[test]

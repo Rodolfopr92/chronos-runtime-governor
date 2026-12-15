@@ -5,8 +5,8 @@ use chronos_core::{
 };
 use serde::Serialize;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
@@ -256,6 +256,20 @@ fn bridge_events(app: tauri::AppHandle, governor: Governor) {
     });
 }
 
+// Opt-in diagnostics: monotonic timings and fixed phase names only.
+fn lifecycle_trace(phase: &'static str) {
+    static CLOCK: OnceLock<Option<Instant>> = OnceLock::new();
+    if let Some(start) = CLOCK.get_or_init(|| {
+        (std::env::var_os("CHRONOS_NATIVE_TRACE").as_deref() == Some(std::ffi::OsStr::new("1")))
+            .then(Instant::now)
+    }) {
+        eprintln!(
+            "CHRONOS_NATIVE_TRACE elapsed_us={} phase={phase}",
+            start.elapsed().as_micros()
+        );
+    }
+}
+
 // 0 = retryable, 1 = draining, 2 = approved to exit. Never block the UI
 // event loop waiting for a blocking worker. A timeout keeps admission closed.
 fn request_shutdown(app: &tauri::AppHandle, state: &AppState, code: i32) {
@@ -264,18 +278,25 @@ fn request_shutdown(app: &tauri::AppHandle, state: &AppState, code: i32) {
         .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
+        lifecycle_trace("shutdown_already_requested");
         return;
     }
+    lifecycle_trace("governor_admission_closing");
     state.governor.begin_shutdown();
     state.sampler.stop();
+    lifecycle_trace("sampler_stop_requested");
     let state = state.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        lifecycle_trace("governor_drain_started");
         if state.governor.shutdown(Duration::from_secs(5)).await {
+            lifecycle_trace("governor_drain_complete");
             state.exit_phase.store(2, Ordering::Release);
             eprintln!("CHRONOS shutdown drained");
+            lifecycle_trace("app_exit_called");
             app.exit(code);
         } else {
+            lifecycle_trace("governor_drain_incomplete");
             state.exit_phase.store(0, Ordering::Release);
             eprintln!("CHRONOS shutdown incomplete; retry close after work stops");
             let _ = app.emit("chronos://shutdown-incomplete", ());
@@ -337,9 +358,15 @@ fn start_native_verification(governor: Governor) {
 }
 
 pub fn run() {
+    lifecycle_trace("desktop_run_entered");
     tauri::Builder::default()
+        .on_page_load(|_, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => lifecycle_trace("webview_load_started"),
+            tauri::webview::PageLoadEvent::Finished => lifecycle_trace("webview_load_finished"),
+        })
         .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
+            lifecycle_trace("setup_entered");
             let root = app
                 .path()
                 .app_local_data_dir()
@@ -348,6 +375,7 @@ pub fn run() {
             health
                 .initialize_demo()
                 .map_err(|error| error.to_string())?;
+            lifecycle_trace("storage_initialized");
             let governor = Governor::new(GovernorConfig::default());
             let runtime = tauri::async_runtime::handle();
             let sampler = SystemSampler::start_on(runtime.inner(), Duration::from_millis(750), 120);
@@ -363,6 +391,7 @@ pub fn run() {
                 #[cfg(target_os = "linux")]
                 monitor_gate: Arc::new(Semaphore::new(1)),
             });
+            lifecycle_trace("setup_completed");
             tracing::info!(started_at = %Utc::now(), "CHRONOS standalone showcase initialized");
             Ok(())
         })
@@ -382,6 +411,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building CHRONOS")
         .run(|app, event| {
+            match &event {
+                tauri::RunEvent::Ready => lifecycle_trace("event_loop_ready"),
+                tauri::RunEvent::Exit => lifecycle_trace("event_loop_exit"),
+                tauri::RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::CloseRequested { .. },
+                    ..
+                } => lifecycle_trace("window_close_delivered"),
+                tauri::RunEvent::ExitRequested { .. } => lifecycle_trace("exit_request_delivered"),
+                _ => {}
+            }
             let Some(state) = app.try_state::<AppState>() else {
                 return;
             };
@@ -403,4 +442,5 @@ pub fn run() {
                 _ => {}
             }
         });
+    lifecycle_trace("desktop_run_returned");
 }

@@ -327,6 +327,40 @@ mod tests {
     use std::io::{Cursor, Write};
     use zip::{ZipWriter, write::SimpleFileOptions};
 
+    #[test]
+    fn cancellation_stops_before_the_next_bounded_input_read() {
+        struct CancelAfterRead {
+            bytes: Cursor<Vec<u8>>,
+            token: CancellationToken,
+            calls: u32,
+        }
+
+        impl Read for CancelAfterRead {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                self.calls += 1;
+                let len = self.bytes.read(out)?;
+                self.token.cancel();
+                Ok(len)
+            }
+        }
+
+        impl Seek for CancelAfterRead {
+            fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+                self.bytes.seek(from)
+            }
+        }
+
+        let token = CancellationToken::new();
+        let mut input = CancelAfterRead {
+            bytes: Cursor::new(vec![0; 2 * 8192]),
+            token: token.clone(),
+            calls: 0,
+        };
+        assert_eq!(inspect(&mut input, &token), Err(OfficeError::Cancelled));
+        assert_eq!(input.calls, 1);
+        assert_eq!(input.bytes.position(), 8192);
+    }
+
     fn archive(entries: &[(&str, &[u8])]) -> Cursor<Vec<u8>> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in entries {

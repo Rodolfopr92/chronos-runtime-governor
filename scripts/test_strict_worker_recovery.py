@@ -84,7 +84,7 @@ def job(reader):
     return ident
 
 
-def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queued_pilot=None, race_pilot=None):
+def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queued_pilot=None, race_pilot=None, admitted_exit_pilot=None):
     with tempfile.TemporaryDirectory(prefix="chronos-strict-recovery-") as scratch, ExitStack() as stack:
         base = Path(scratch)
         runtime = base / "runtime"
@@ -92,11 +92,15 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queue
         fixture = base / "worker"
         actual = shlex.quote(str(BINS / "chronos-craft-worker"))
         state = shlex.quote(str(base))
+        operations = f'[ "$4" = {operation} ]'
+        if admitted_exit_pilot:
+            operations = f'( {operations} || [ "$4" = {peer_op} ] )'
         fixture.write_text(
             "#!/bin/sh\nset -eu\n"
-            f'if [ "$1" = --join-cgroup ] && [ "$4" = {operation} ] && [ ! -e {state}/allow-native ]; then\n'
+            f'if [ "$1" = --join-cgroup ] && {operations} && [ ! -e {state}/allow-native ]; then\n'
             f"  if /usr/bin/mkdir {state}/first 2>/dev/null; then marker={state}/first; "
-            f"else /usr/bin/mkdir {state}/second; marker={state}/second; fi\n"
+            f"elif /usr/bin/mkdir {state}/second 2>/dev/null; then marker={state}/second; "
+            f"else /usr/bin/mkdir {state}/third; marker={state}/third; fi\n"
             '  printf "%s" "$$" > "$2/cgroup.procs"\n'
             '  /usr/bin/sleep 30 & child=$!\n'
             '  printf "%s %s %s\\n" "$2" "$$" "$child" > "$marker/ready"\n'
@@ -121,13 +125,17 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queue
             if pilot:
                 verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body)
                 return
-            _, first = session(stack, directory, failed_app, operation, body)
+            first_stream, first = session(stack, directory, failed_app, operation, body)
             failed_job = job(first)
             failing_group, failed_fds = open_group(stack, parent, base / "first/ready")
             pending_blocker, second = session(stack, directory, "qa-blocker", operation, body)
             blocker_job = job(second)
             blocker_group, _ = open_group(stack, parent, base / "second/ready")
             assert monitor(directory, "monitor")[:2] == (6, 128)
+            if admitted_exit_pilot:
+                return admitted_then_exit(stack, parent, base, runtime, directory, admitted_exit_pilot,
+                                          peer_app, peer_op, first_stream, first, failed_job, failing_group,
+                                          pending_blocker, second, blocker_job, blocker_group)
             if race_pilot:
                 return race_release_and_exit(parent, base, runtime, directory, race_pilot, peer_app,
                                              peer_op, failed_fds[0], first, failed_job,
@@ -210,6 +218,7 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
         group, fds = open_group(stack, parent, base / "first/ready")
         assert monitor(directory, "monitor")[:2] == (7, 320)
         before = monitor(directory, "admission")
+        assert before[:5] == (0, 1, 0, 0, 0), before
         busy = subprocess.run(command, capture_output=True, timeout=4, env=env)
         assert busy.returncode != 0 and b"Busy" in busy.stderr and b"JOB " not in busy.stdout
         assert monitor(directory, "admission") == before
@@ -218,6 +227,12 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
         assert stdout.splitlines() == [b"CANCEL_REQUESTED Sent", b"CANCELLED " + ident], stdout
         assert gone(group) and len(select.select(fds, [], [], 0)[0]) == 2
         until(lambda: monitor(directory, "monitor")[:2] == (8, 512))
+        # Snapshot before the test harness requests any explicit retry.
+        # A wire grant is counted even though this accepted job was cancelled.
+        assert monitor(directory, "admission") == before
+        assert monitor(directory, "monitor") == (8, 512, 0, 0, 1, 0)
+        assert not list(parent.glob("chronos-*")), "worker group survived cancellation"
+        assert document.read_bytes() == body, "caller input changed"
         (base / "allow-native").touch()
         retry = subprocess.run(command, capture_output=True, timeout=7, env=env, check=True)
         lines = retry.stdout.splitlines()
@@ -226,7 +241,7 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
         expected = b"csv 2 2" if operation == "csv" else b"mail 1 0"
         assert retry_id != ident and lines[1] == b"OK " + retry_id + b" " + expected
         assert monitor(directory, "monitor") == (8, 512, 1, 0, 1, 0)
-        assert monitor(directory, "admission")[1] == before[1] + 1
+        assert monitor(directory, "admission")[:5] == (0, 2, 0, 0, 0)
         print(f"{pilot.name}: active cancellation acknowledged; Busy observed; one explicit retry succeeded",
               flush=True)
     finally:
@@ -302,12 +317,58 @@ def race_release_and_exit(parent, base, runtime, directory, pilot, role, operati
     print(f"release-vs-exit {role}: {valid[observed]}; distinct input recovered", flush=True)
 
 
+def admitted_then_exit(stack, parent, base, runtime, directory, pilot, role, operation,
+                       first_stream, first, first_id, first_group,
+                       second_stream, second, second_id, second_group):
+    body = MAIL if operation == "mail" else CSV
+    document = base / "admitted-exit-source"
+    document.write_bytes(body)
+    env = {k: v for k, v in os.environ.items() if k != "CHRONOS_PILOT_VERIFY_CANCEL"}
+    with subprocess.Popen([pilot, "chronos-profile", runtime, document], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as client:
+        try:
+            until(lambda: monitor(directory, "admission")[:5] == (1, 2, 0, 0, 0), seconds=1.4)
+            # A normal client cancellation frees the held work. Wait for the
+            # exact accepted job and its bounded fixture group before exit.
+            first_stream.sendall(b"C")
+            assert first.readline(256).split() == [b"CANCELLED", first_id]
+            assert first.readline(1) == b"", "duplicate first terminal response"
+            assert select.select([client.stdout], [], [], 4)[0], "queued pilot did not receive JOB"
+            accepted = job(client.stdout)
+            assert len({first_id, second_id, accepted}) == 3
+            group, fds = open_group(stack, parent, base / "third/ready")
+            assert gone(first_group) and not gone(second_group)
+            assert monitor(directory, "admission")[:5] == (0, 3, 0, 0, 0)
+            assert monitor(directory, "monitor") == (6, 128, 0, 0, 1, 0)
+            client.terminate()
+            stdout, stderr = client.communicate(timeout=5)
+            assert client.returncode == -signal.SIGTERM and not stdout and not stderr
+        finally:
+            if client.poll() is None:
+                client.kill()
+                client.communicate()
+    until(lambda: monitor(directory, "monitor") == (7, 320, 0, 0, 2, 0), seconds=7)
+    assert not group.exists() and len(select.select(fds, [], [], 0)[0]) == 2
+    assert monitor(directory, "admission")[:5] == (0, 3, 0, 0, 0)
+    second_stream.sendall(b"C")
+    assert second.readline(256).split() == [b"CANCELLED", second_id]
+    assert second.readline(1) == b"", "duplicate second terminal response"
+    until(lambda: monitor(directory, "monitor") == (8, 512, 0, 0, 3, 0))
+    assert not list(parent.glob("chronos-*"))
+    assert document.read_bytes() == body
+    print(f"{role}: queued -> registered and running -> client exit -> one cancellation; no replay observed",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--queued-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--race-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
+    parser.add_argument("--admitted-exit-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     args = parser.parse_args()
+    if args.admitted_exit_pilots and (args.race_pilots or args.pilots or args.queued_pilots):
+        parser.error("--admitted-exit-pilots must run alone")
     if args.race_pilots and (args.pilots or args.queued_pilots):
         parser.error("--race-pilots cannot be combined with other pilot modes")
     if args.pilots and args.queued_pilots:
@@ -318,6 +379,11 @@ def main():
     if args.pilots:
         exercise(parent, "gridcraft", "mailcraft", "csv", "mail", args.pilots[0].resolve(strict=True))
         exercise(parent, "mailcraft", "gridcraft", "mail", "csv", args.pilots[1].resolve(strict=True))
+    elif args.admitted_exit_pilots:
+        exercise(parent, "gridcraft", "mailcraft", "csv", "mail",
+                 admitted_exit_pilot=args.admitted_exit_pilots[1].resolve(strict=True))
+        exercise(parent, "mailcraft", "gridcraft", "mail", "csv",
+                 admitted_exit_pilot=args.admitted_exit_pilots[0].resolve(strict=True))
     elif args.race_pilots:
         for _ in range(4):
             exercise(parent, "gridcraft", "mailcraft", "csv", "mail", race_pilot=args.race_pilots[1].resolve(strict=True))

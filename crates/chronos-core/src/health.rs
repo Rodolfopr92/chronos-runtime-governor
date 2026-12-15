@@ -466,6 +466,99 @@ mod initialization_tests {
         publish_demo_fixture(&path, 4, |file| file.write_all(b"1234")).unwrap();
         assert_eq!(fs::read(path).unwrap(), b"1234");
     }
+    // Invoked only through the exact, temporary-data subprocess fixtures below.
+    #[test]
+    #[ignore = "invoked only by the isolated process tests"]
+    fn initialization_process_child() {
+        use std::io::Read;
+        let root = PathBuf::from(std::env::var_os("CHRONOS_TEST_INIT_ROOT").unwrap());
+        let mut start = [0_u8; 1];
+        std::io::stdin().read_exact(&mut start).unwrap();
+        if start == [2] {
+            let path = root.join("vault/showcase-00.parquet");
+            publish_demo_fixture(&path, 16_384, |file| {
+                file.write_all(&[0; 1024])?;
+                file.sync_all()?;
+                std::process::exit(73);
+            })
+            .unwrap();
+            panic!("interruption fixture was not executed");
+        }
+        assert_eq!(start, [1]);
+        HealthService::new(root).initialize_demo().unwrap();
+    }
+
+    fn initialization_process(root: &Path) -> std::process::Child {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "health::initialization_tests::initialization_process_child",
+                "--ignored",
+            ])
+            .env("CHRONOS_TEST_INIT_ROOT", root)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn await_initializer(child: &mut std::process::Child) -> std::process::ExitStatus {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("initializer deadline");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn independent_processes_seed_exactly_once() {
+        let root = tempfile::tempdir().unwrap();
+        let mut children: Vec<_> = (0..6)
+            .map(|_| initialization_process(root.path()))
+            .collect();
+        for child in &mut children {
+            child.stdin.take().unwrap().write_all(&[1]).unwrap();
+        }
+        let statuses: Vec<_> = children.iter_mut().map(await_initializer).collect();
+        assert!(
+            statuses.iter().all(std::process::ExitStatus::success),
+            "{statuses:?}"
+        );
+        let db = Connection::open(root.path().join("chronos-showcase.db")).unwrap();
+        let counts: (i64, i64) = db
+            .query_row(
+                "SELECT count(*),count(DISTINCT payload) FROM demo_events",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (240, 240));
+    }
+
+    #[test]
+    fn interrupted_process_does_not_publish_partial_vault_fixture() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path().join("vault");
+        fs::create_dir(&vault).unwrap();
+        let unrelated = vault.join("user.parquet");
+        fs::write(&unrelated, b"keep").unwrap();
+        let final_path = vault.join("showcase-00.parquet");
+        let mut child = initialization_process(root.path());
+        child.stdin.take().unwrap().write_all(&[2]).unwrap();
+        assert_eq!(await_initializer(&mut child).code(), Some(73));
+        assert!(!final_path.exists());
+        let service = HealthService::new(root.path());
+        service.initialize_demo().unwrap();
+        assert_eq!(fs::read(&final_path).unwrap(), vec![0; 16_384]);
+        assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
+        assert_eq!(service.snapshot().unwrap().vault.parquet_file_count, 5);
+    }
 }
 
 fn storage(error: impl std::fmt::Display) -> ChronosError {

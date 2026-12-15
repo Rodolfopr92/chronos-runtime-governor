@@ -138,6 +138,28 @@ def main():
             finally:
                 reader.close()
                 stream.close()
+
+            before_restart = ctl("show", "-p", "MainPID", "--value", UNIT).strip()
+            assert before_restart.isdigit() and int(before_restart) > 0
+            ctl("restart", UNIT)
+            replacement = until(lambda: ready(new_dir))
+            after_restart = ctl("show", "-p", "MainPID", "--value", UNIT).strip()
+            assert after_restart.isdigit() and int(after_restart) > 0
+            assert before_restart != after_restart
+            assert not new_dir.exists()
+            assert not list(CGROUP.glob("chronos-*"))
+            token = (replacement / "mailcraft.token").read_text()
+            fresh_stream, fresh_reader = request(
+                replacement, "mailcraft", token, "mail",
+                b"Content-Type: text/plain\r\n\r\nhello"
+            )
+            with fresh_stream, fresh_reader:
+                job = fresh_reader.readline()
+                assert job.startswith(b"JOB ")
+                response = fresh_reader.readline().split()
+                assert response[:3] == [b"OK", job.split()[1], b"mail"], response
+                assert response[4:7] == [b"1", b"5", b"0"], response
+            print("Graceful supervised restart cleaned old state and a new authority profiled MIME.")
         finally:
             ctl("stop", UNIT)
 

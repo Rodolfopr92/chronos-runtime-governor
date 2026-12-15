@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/strict-monitor-load.yml'
       - 'scripts/measure_strict_monitor_load.py'
+      - 'scripts/measure_strict_representative_load.py'
       - 'scripts/test_native_craft_soak.py'
       - 'scripts/test_craft_sandbox.sh'
       - 'scripts/verify_rust_pin.sh'
@@ -29,18 +30,18 @@ jobs:
       - run: bash scripts/verify_rust_pin.sh --install
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: cargo build --release --locked --manifest-path integrations/craft/Cargo.toml --bins
-      - name: Measure idle and matched loaded control reads
+      - name: Measure representative mixed-workload reads
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
             --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
             --property=CPUQuota=200% --property=RuntimeMaxSec=150 --working-directory="$PWD" \
             /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
-            python3 "$PWD/scripts/measure_strict_monitor_load.py" \
-            --bins "$PWD/integrations/craft/target/release" --output "$RUNNER_TEMP/strict-monitor-load.json"
+            python3 "$PWD/scripts/measure_strict_representative_load.py" \
+            --bins "$PWD/integrations/craft/target/release" --output "$RUNNER_TEMP/strict-representative-load.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: strict-monitor-load
-          path: ${{ runner.temp }}/strict-monitor-load.json
+          name: strict-representative-load
+          path: ${{ runner.temp }}/strict-representative-load.json
           if-no-files-found: warn

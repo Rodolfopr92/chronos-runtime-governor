@@ -14,3 +14,6 @@ Severity describes demonstrated correctness impact, not CVSS. â€œFixed locallyâ€
 | CH-009 medium / high | `api.ts`, `SharedMonitor.tsx`, static demo: wall jumps could alter elapsed times, deadline behavior or freshness. | Fake-clock tests failed before repair; monotonic elapsed/freshness, civil timestamps kept for display. Delayed callbacks do not promote expired jobs. No WebView suspend policy inferred beyond tested callback order. |
 | CH-010 low / medium | `sampler.rs` observed missing target process mapped to zero bytes/CPU. | Source observation only. No observed UI failure; document absence-vs-zero before altering a public schema. |
 | CH-011 informational | Test effectiveness: deadline boundary and absent promotion check. | In a disposable static-demo copy, both changing `>=` to `>` and removing the check independently caused the boundary regression to fail; unmutated 5/5. No broad mutation score. |
+
+## Closure increment
+See [candidate closeout](CORRECTNESS_CLOSEOUT.md) and its exact-revision addendum. CH-002 adds a cross-process kernel lock witness plus supervised recovery verification; CH-001 tests the observable accepted-then-disconnected accounting, distinct from frame receipt. CH-005 remains bounded by observed occupancy; CH-010 remains a documented compatibility question. Do not infer a historical desktop root cause from a changed harness.
