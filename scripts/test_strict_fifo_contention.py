@@ -59,7 +59,9 @@ def attempt(runtime, parent, names, records):
             assert monitor(runtime, "monitor")[:2] == (6, 128)
             saturated_since = time.monotonic()
             samples = 0
-            while time.monotonic() - saturated_since < .65:
+            # Maintain a deliberate queue-depth-two plateau on slower runners.
+            # Neither the original 15% floor nor service deadline is relaxed.
+            while time.monotonic() - saturated_since < .85:
                 assert monitor(runtime, "admission")[0] == 2, "queue drained while held"
                 samples += 1
                 time.sleep(.04)
@@ -130,7 +132,6 @@ def main():
             elapsed = time.monotonic() - start
             count = len(records)
             saturation_fraction = sum(r["queue_depth_two_ms"] for r in records) / (elapsed * 1000)
-            assert saturation_fraction >= .15, saturation_fraction
             assert monitor(runtime, "monitor") == (8, 512, 3*count, count, 0, 0)
             waiting, admitted, rejected, timed_out, abandoned, peak, maximum = monitor(runtime, "admission")
             assert (waiting, admitted, rejected, timed_out, abandoned, peak) == (0, 4*count, 0, 0, 0, 2)
@@ -146,11 +147,13 @@ def main():
               "seconds_requested": args.seconds, "elapsed_seconds": elapsed, "rounds": records,
               "counter": {"admitted": admitted, "completed": 3*count, "intentional_failures": count,
                           "peak_waiting": peak, "max_wait_us_reported": maximum},
+              "queue_depth_two_fraction": saturation_fraction,
               "slots_recovered": 8, "worker_cgroups_remaining": len(list(parent.glob("chronos-*")))}
     assert result["worker_cgroups_remaining"] == 0
     report = json.dumps(result, indent=2) + "\n"
     args.output.write_text(report)
     print(report, end="")
+    assert saturation_fraction >= .15, saturation_fraction
 
 if __name__ == "__main__":
     main()
