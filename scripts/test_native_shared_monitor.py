@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Observe the real Tauri panel with WebKitWebDriver and a strict test authority."""
 from contextlib import contextmanager, ExitStack
+import http.client
 import json
 import os
 from pathlib import Path
@@ -21,19 +22,31 @@ PANEL = "section[aria-label='Shared service monitor']"
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 
 
-def driver_request(method, path, payload=None):
+def driver_request(method, path, payload=None, *, timeout=25):
     body = json.dumps(payload).encode() if payload is not None else None
     request = Request("http://127.0.0.1:4444" + path, data=body, method=method,
                       headers={"Content-Type": "application/json"})
-    with OPEN.open(request, timeout=25) as result:
+    with OPEN.open(request, timeout=timeout) as result:
         return json.loads(result.read())["value"]
 
 
-def driver_up():
-    try:
-        return driver_request("GET", "/status")["ready"]
-    except URLError:
-        return False
+def wait_for_driver(driver):
+    # tauri-driver can accept TCP connections before WebKitWebDriver has
+    # bound its backend port. Only retry the read-only readiness request.
+    deadline = time.monotonic() + 10
+    last = "backend not ready"
+    while (remaining := deadline - time.monotonic()) > 0:
+        if (status := driver.poll()) is not None:
+            raise RuntimeError(f"tauri-driver exited during startup (status {status})")
+        try:
+            if driver_request("GET", "/status", timeout=min(0.5, remaining))["ready"]:
+                return
+        except HTTPError as error:
+            raise RuntimeError(f"WebDriver status returned HTTP {error.code}") from error
+        except (URLError, http.client.RemoteDisconnected, ConnectionError, TimeoutError) as error:
+            last = type(error).__name__
+        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+    raise RuntimeError(f"WebDriver readiness deadline expired: {last}")
 
 
 def panel_status(route, expected):
@@ -150,7 +163,7 @@ def main():
         driver = subprocess.Popen(["tauri-driver"], env=env)
         route = None
         try:
-            until(driver_up, seconds=10)
+            wait_for_driver(driver)
             value = driver_request("POST", "/session", {"capabilities": {"alwaysMatch": {
                 "browserName": "wry", "tauri:options": {"application": str(ROOT / "target/debug/chronos-desktop")}
             }}})
