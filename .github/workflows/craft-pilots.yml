@@ -16,6 +16,7 @@ on:
       - 'scripts/test_strict_worker_recovery.py'
       - 'scripts/prepare_craft_pilot.py'
       - 'scripts/test_craft_pilots.py'
+      - 'scripts/test_craft_lost_terminal.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/craft-pilots.yml'
 
@@ -84,6 +85,24 @@ jobs:
             python3 "$PWD/scripts/test_strict_worker_recovery.py" --pilots \
             "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
             "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
+      - name: Real CLI lost terminal response is unknown and never replayed
+        timeout-minutes: 10
+        run: |
+          set -eu
+          overlay="$(mktemp -d "$RUNNER_TEMP/chronos-terminal-overlay.XXXXXX")"
+          trap 'rm -r -- "$overlay"' EXIT
+          git archive HEAD | tar -xf - -C "$overlay"
+          python3 scripts/test_craft_lost_terminal.py prepare-overlay "$overlay"
+          CARGO_TARGET_DIR="$overlay/target" cargo build --locked \
+            --manifest-path "$overlay/integrations/craft/Cargo.toml" --bin chronos-craft-service
+          mkdir -p "$RUNNER_TEMP/chronos-native-evidence"
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --property=RuntimeMaxSec=120 --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_craft_lost_terminal.py" run "$overlay/target/debug/chronos-craft-service" \
+            "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
+            "$PWD/upstream/mailcraft/target/debug/mailcraft-cli" "$RUNNER_TEMP/chronos-native-evidence/lost-terminal.json"
       - name: Progressive strict service soak (5, 30, 120, 600 seconds)
         timeout-minutes: 17
         run: |

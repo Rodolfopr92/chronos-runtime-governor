@@ -1,0 +1,9 @@
+# Craft CLI lost terminal release gate
+
+This covers both pinned native CLI pilots, using the exact repository compiler and the ordinary pilot command with its cancel-control option disabled. It covers loss of a terminal success frame **after** the worker completed, not restart, durable reconciliation, or every possible transport failure.
+
+The Craft upstream CLI workflow builds a second authority from a disposable archive of the tested Git commit. The archive-only overlay writes the first fully formed success frame to a private, exclusive marker instead of to the client connection. Matching the admitted job ID and independently known profile in the marker proves this was loss of a completed result, not a worker failure. Subsequent frames are delivered normally; a hidden retry is therefore visible to the CLI, to a private pre-admission attempt log, and in the authority’s admission and completion counters. The production authority, worker, SDK, upstream projects and lockfiles are not patched.
+
+The experiment runs twice, exchanging GridCraft and MailCraft. Each affected CLI must exit nonzero, print its single admitted job ID and say the outcome is unknown and not to retry automatically. The authority must show exactly one admission and one completion, no failures, cancellations or timeouts, all eight slots and 512 estimated MiB restored, and no leftover worker cgroup. The other real CLI must subsequently complete on that same authority. Neither trial explicitly replays the ambiguous operation.
+
+Reproduce via the **Real CLI lost terminal response is unknown and never replayed** step of [Craft upstream CLI pilots](../../.github/workflows/craft-pilots.yml). The exact tested revision and timing for each trial are written to `lost-terminal.json` in the `chronos-strict-evidence` artifact on a pass. An absent report is not a pass; inspect the exact-head step result. No trusted-execution fallback is used.
