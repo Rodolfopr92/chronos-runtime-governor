@@ -1,0 +1,50 @@
+name: CHRONOS native shared monitor
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'integrations/craft/**'
+      - 'crates/chronos-client/**'
+      - 'scripts/test_native_shared_monitor.py'
+      - '.github/workflows/native-shared-monitor.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  live-webview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Linux WebView and strict execution prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev webkit2gtk-driver bubblewrap xvfb xauth
+      - name: Build production desktop and strict service
+        run: |
+          bash scripts/verify_rust_pin.sh --install
+          npm ci
+          npm run build
+          cargo build --locked -p chronos-desktop --features tauri/custom-protocol
+          cargo build --locked --manifest-path integrations/craft/Cargo.toml --bins
+          cargo install --locked --version 2.2.0 tauri-driver
+      - name: Observe the real panel through live service replacement
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=1G --property=MemorySwapMax=0 --property=TasksMax=128 --property=CPUQuota=200% \
+            --property=RuntimeMaxSec=180 --working-directory="$PWD" \
+            --setenv="PATH=$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin" \
+            /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            xvfb-run -a -s '-screen 0 1600x1200x24' python3 "$PWD/scripts/test_native_shared_monitor.py"

@@ -69,4 +69,3 @@ def summarize(path):
 
 if __name__ == "__main__":
     print(json.dumps(summarize(Path(sys.argv[1])), sort_keys=True, indent=2))
-
