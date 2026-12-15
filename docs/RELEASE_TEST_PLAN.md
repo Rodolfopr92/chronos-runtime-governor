@@ -35,6 +35,9 @@ cargo test --locked --manifest-path integrations/craft/Cargo.toml
 cargo clippy --locked --manifest-path integrations/craft/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path integrations/craft/Cargo.toml \
   --test release_recovery mixed_worker_process_burst_soak -- --ignored --nocapture
+cargo build --locked --release --manifest-path integrations/craft/Cargo.toml --examples --bins
+# Needs GNU time in PATH, or set CHRONOS_TIME_BIN to its absolute path.
+python3 scripts/benchmark_craft.py release
 npm ci
 npm test
 npm run build

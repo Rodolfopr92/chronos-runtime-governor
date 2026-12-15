@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import shutil
 from pathlib import Path
 import statistics
 import subprocess
@@ -15,14 +16,14 @@ TARGET = ROOT / "integrations" / "craft" / "target"
 MIB = 1024 * 1024
 
 
-def measure(executable, path, repeats=3):
+def measure(executable, path, time_bin, repeats=3):
     samples = []
     for _ in range(repeats):
         with tempfile.TemporaryDirectory() as tmp:
             rss_file = Path(tmp) / "rss"
             start = time.monotonic()
             result = subprocess.run(
-                ["/usr/bin/time", "-f", "%M", "-o", str(rss_file),
+                [time_bin, "-f", "%M", "-o", str(rss_file),
                  str(executable), str(path)],
                 capture_output=True, text=True, check=True, timeout=60,
             )
@@ -44,6 +45,9 @@ def main():
     profile = sys.argv[1] if len(sys.argv) > 1 else "release"
     if profile not in ("debug", "release"):
         raise SystemExit("profile must be debug or release")
+    time_bin = shutil.which(os.environ.get("CHRONOS_TIME_BIN", "time"))
+    if not time_bin:
+        raise SystemExit("GNU time is needed; install it or set CHRONOS_TIME_BIN to its executable")
     target = Path(os.environ.get("CARGO_TARGET_DIR", TARGET))
     bins = target / profile / "examples"
     with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +75,7 @@ def main():
             "build_profile": profile,
             "platform": os.uname().sysname,
             "measurement": "GNU time maximum process RSS; wall time includes startup",
-            "cases": {name: measure(bins / exe, path) for name, exe, path in cases},
+            "cases": {name: measure(bins / exe, path, time_bin) for name, exe, path in cases},
         }
         print(json.dumps(report, indent=2))
 
