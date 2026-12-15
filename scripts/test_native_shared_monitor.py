@@ -4,6 +4,7 @@ from contextlib import contextmanager, ExitStack
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import select
 import signal
@@ -49,7 +50,7 @@ def wait_for_driver(driver):
     raise RuntimeError(f"WebDriver readiness deadline expired: {last}")
 
 
-def panel_status(route, expected):
+def panel_status(route, expected, *, seconds=15):
     def read():
         try:
             key = driver_request("POST", route + "/element",
@@ -59,7 +60,7 @@ def panel_status(route, expected):
                 return None
             raise
         return key if expected in driver_request("GET", f"{route}/element/{key}/text") else None
-    return until(read, seconds=15)
+    return until(read, seconds=seconds)
 
 
 @contextmanager
@@ -107,29 +108,50 @@ def verify_live_queue(route, generation, cgroup):
             _, reader = session(stack, generation, app, "csv", body)
             ident = job(reader)
             group, = until(lambda: set(cgroup.glob("chronos-*")) - seen, seconds=.8)
-            assert group.parent == cgroup
+            assert group.parent == cgroup and re.fullmatch(r"chronos-[0-9a-f]{32}", group.name)
             seen.add(group)
             until(lambda: "populated 1" in (group / "cgroup.events").read_text(), seconds=.6)
             stack.callback(thaw, group)
             (group / "cgroup.freeze").write_text("1")
             until(lambda: "frozen 1" in (group / "cgroup.events").read_text(), seconds=.6)
             held.append((group, reader, ident))
-        # Wait for a fresh UI poll so we can submit just before the next one;
-        # the runtime's admission deadline remains unchanged at two seconds.
+        # These holders deliberately sleep three seconds in the test overlay.
+        # Thawing both once the UI sees the queue need not free capacity inside
+        # the real two-second admission deadline. Stop one disposable holder
+        # and keep the other frozen until the queued request has been admitted.
         panel_status(route, "6 global slots")
-        time.sleep(0.8)
+        before = monitor(generation, "admission")
+        started = time.monotonic()
         _, queued = session(stack, generation, "queue-peer", "csv", CSV)
         until(lambda: monitor(generation, "admission")[0] == 1, seconds=.5)
-        panel_status(route, "1 waiting for admission")
-        for group, _, _ in held:
-            thaw(group)
-        queued_id = job(queued)
+        pending = time.monotonic()
+        panel_status(route, "1 waiting for admission", seconds=1.7)
+        observed = time.monotonic()
+        stopped_group, stopped_reader, stopped_id = held[0]
+        survivor_group, survivor_reader, survivor_id = held[1]
+        (stopped_group / "cgroup.kill").write_text("1")
+        released = time.monotonic()
+        assert stopped_reader.readline(256).split() == [b"FAILED", stopped_id]
+        frame = queued.readline(256).split()
+        admission = monitor(generation, "admission")
+        kind = "job" if frame[:1] == [b"JOB"] else "other"
+        if frame in ([b"ERR", b"busy"], [b"ERR", b"timeout"], [b"ERR", b"admission-timeout"]):
+            kind = "-".join(part.decode("ascii") for part in frame)
+        print(f"native_monitor queue_frame={kind} pending_ms={(pending-started)*1e3:.1f} "
+              f"visible_ms={(observed-started)*1e3:.1f} release_ms={(released-started)*1e3:.1f} "
+              f"reply_ms={(time.monotonic()-started)*1e3:.1f} "
+              f"admission_timeouts_delta={admission[3]-before[3]}", flush=True)
+        assert len(frame) == 2 and frame[0] == b"JOB" and re.fullmatch(rb"[0-9a-f-]{36}", frame[1])
+        queued_id = frame[1]
+        assert not stopped_group.exists(), "fixture capacity released before its group was cleared"
         assert queued.readline(256).strip() == b"OK " + queued_id + b" csv 8 2 2 44"
-        for _, reader, ident in held:
-            assert reader.readline(256).strip() == b"OK " + ident + b" csv 8 2 2 44"
+        thaw(survivor_group)
+        assert survivor_reader.readline(256).strip() == b"OK " + survivor_id + b" csv 8 2 2 44"
         panel_status(route, "0 waiting for admission")
-        panel_status(route, "4 completed")
-        assert monitor(generation, "monitor") == (8, 512, 4, 0, 0, 0)
+        panel_status(route, "3 completed")
+        assert monitor(generation, "monitor") == (8, 512, 3, 1, 0, 0)
+        assert monitor(generation, "admission")[:5] == (0, before[1] + 1, *before[2:5])
+        assert not list(cgroup.glob("chronos-*"))
 
 
 def verify_stale_recovery(route, service):
@@ -142,7 +164,7 @@ def verify_stale_recovery(route, service):
     finally:
         service.send_signal(signal.SIGCONT)
     panel_status(route, "Recent observation")
-    panel_status(route, "4 completed")
+    panel_status(route, "3 completed")
 
 def main():
     cgroup = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
@@ -178,16 +200,21 @@ def main():
             profile(first_generation)
             panel_status(route, "1 completed")
             assert monitor(first_generation, "monitor") == (8, 512, 1, 0, 0, 0)
+            print("native_monitor authorized_connection=1 read_only_denial=1 live_counter=1", flush=True)
             verify_live_queue(route, first_generation, cgroup)
+            print("native_monitor queue_visible=1 queued_job_completed=1 capacity_recovered=1", flush=True)
             verify_stale_recovery(route, first_service)
+            print("native_monitor stale=1 resume=1", flush=True)
             first.close()
             assert first_service.returncode == 0
             panel_status(route, "Shared service unavailable or monitor not authorized.")
+            print("native_monitor outage=1", flush=True)
             with authority(service_root, cgroup) as (replacement, generation):
                 assert generation != first_generation
                 assert (generation / "chronos-monitor.token").read_bytes() != first_token
                 panel_status(route, "Authority restarted; counters belong to the new session.")
                 panel_status(route, "0 completed")
+                print("native_monitor new_generation=1 rotated_credentials=1 reset=1", flush=True)
                 driver_request("DELETE", route)
                 route = None
                 assert replacement.poll() is None
