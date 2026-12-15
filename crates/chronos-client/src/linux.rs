@@ -291,17 +291,23 @@ impl Client {
     }
 
     pub fn capabilities(&self) -> Result<Capabilities, Error> {
-        self.capabilities_and_limit_support().map(|(caps, _)| caps)
+        self.capabilities_and_extensions().map(|(caps, _, _)| caps)
     }
 
     /// Query support for the additive v2 limit-details extension.
     /// This does not change how any submission is encoded.
     pub fn supports_limit_details(&self) -> Result<bool, Error> {
-        self.capabilities_and_limit_support()
-            .map(|(_, supported)| supported)
+        self.capabilities_and_extensions()
+            .map(|(_, supported, _)| supported)
     }
 
-    fn capabilities_and_limit_support(&self) -> Result<(Capabilities, bool), Error> {
+    /// Query whether this authenticated application identity can inspect OOXML over v2.
+    pub fn supports_ooxml(&self) -> Result<bool, Error> {
+        self.capabilities_and_extensions()
+            .map(|(_, _, office)| office)
+    }
+
+    fn capabilities_and_extensions(&self) -> Result<(Capabilities, bool, bool), Error> {
         let mut wire = self.request("caps", 0)?;
         let line = wire.line(Instant::now() + REQUEST)?;
         if let Some(error) = rejection(&line) {
@@ -317,17 +323,19 @@ impl Client {
             monitor: false,
         };
         let mut limit_details = false;
+        let mut ooxml = false;
         for word in words {
             match word {
                 "limit-errors" => limit_details = true,
                 "csv" if !caps.csv => caps.csv = true,
                 "mail" if !caps.mail => caps.mail = true,
+                "ooxml" if !ooxml => ooxml = true,
                 "monitor" if !caps.monitor => caps.monitor = true,
-                "csv" | "mail" | "monitor" => return Err(Error::Protocol),
+                "csv" | "mail" | "monitor" | "ooxml" => return Err(Error::Protocol),
                 _ => {} // Future additive capabilities do not change v2 semantics.
             }
         }
-        Ok((caps, limit_details))
+        Ok((caps, limit_details, ooxml))
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, Error> {
@@ -446,6 +454,7 @@ impl Client {
         let request = match (detailed_limits, operation) {
             (true, Operation::Csv) => "csv-limits",
             (true, Operation::Mail) => "mail-limits",
+            (true, Operation::Ooxml) => "ooxml-limits",
             (false, op) => op.wire(),
         };
         let mut wire = self.request(request, meta.len())?;
@@ -694,6 +703,26 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
                         records,
                         max_fields,
                         delimiter,
+                    }
+                }
+                Operation::Ooxml => {
+                    let entries = number(w.next())?;
+                    let uncompressed_bytes = number(w.next())?;
+                    let kind =
+                        crate::OfficeKind::from_wire(number(w.next())?).ok_or(Error::Protocol)?;
+                    if bytes == 0
+                        || entries == 0
+                        || entries > crate::MAX_OOXML_ENTRIES
+                        || uncompressed_bytes == 0
+                        || uncompressed_bytes > crate::MAX_OOXML_EXPANDED
+                    {
+                        return Err(Error::Protocol);
+                    }
+                    Profile::Ooxml {
+                        bytes,
+                        entries,
+                        uncompressed_bytes,
+                        kind,
                     }
                 }
                 Operation::Mail => {
@@ -948,5 +977,36 @@ mod storage_rejection_tests {
             super::rejection("ERR storage-full"),
             Some(super::Error::Rejected(super::Rejection::StorageFull))
         ));
+    }
+}
+
+#[cfg(test)]
+mod ooxml_contract_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_bounded_typed_office_results_for_office_jobs() {
+        assert!(matches!(
+            parse_event("OK id ooxml 200 2 300 1", "id", Operation::Ooxml),
+            Ok(Event::Completed(
+                _,
+                Profile::Ooxml {
+                    kind: crate::OfficeKind::Docx,
+                    ..
+                }
+            ))
+        ));
+        for frame in [
+            "OK other ooxml 200 2 300 1",
+            "OK id ooxml 200 2 300 4",
+            "OK id ooxml 200 257 300 1",
+            "OK id ooxml 200 2 16777217 1",
+            "OK id csv 8 2 2 44",
+        ] {
+            assert!(matches!(
+                parse_event(frame, "id", Operation::Ooxml),
+                Err(Error::Protocol)
+            ));
+        }
     }
 }

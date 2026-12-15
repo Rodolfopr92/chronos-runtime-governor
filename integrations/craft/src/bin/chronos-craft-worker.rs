@@ -1,5 +1,20 @@
 //! Single-process worker. No network, child process or filesystem path API.
 #[cfg(target_os = "linux")]
+fn write_profile(args: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    let result = stdout.write_fmt(args).and_then(|()| stdout.flush());
+    // The trusted launcher preserves this status for an actual stdout errno.
+    if result
+        .as_ref()
+        .is_err_and(|error| error.raw_os_error() == Some(libc::ENOSPC))
+    {
+        std::process::exit(chronos_craft::isolated::WORKER_STDOUT_ENOSPC_EXIT);
+    }
+    result
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::fs::File;
     use tokio_util::sync::CancellationToken;
@@ -50,21 +65,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match mode {
         "csv" => {
             let p = chronos_craft::profile_csv(file, &token)?;
-            println!(
-                "csv {} {} {} {}",
+            write_profile(format_args!(
+                "csv {} {} {} {}\n",
                 p.bytes, p.records, p.max_fields, p.delimiter as u32
-            );
+            ))?;
         }
         "mail" => {
             let p = chronos_craft::mime::profile_mail(file, &token)?;
-            println!(
-                "mail {} {} {} {} {}",
+            write_profile(format_args!(
+                "mail {} {} {} {} {}\n",
                 p.input_bytes,
                 p.leaf_parts,
                 p.decoded_bytes,
                 p.attachment_candidates,
                 p.attachment_bytes
-            );
+            ))?;
+        }
+        "ooxml" => {
+            let p = chronos_office::profile_ooxml(file, &token)?;
+            write_profile(format_args!(
+                "ooxml {} {} {} {}\n",
+                p.input_bytes, p.entries, p.uncompressed_bytes, p.kind as u8
+            ))?;
         }
         _ => return Err("unknown worker mode".into()),
     }

@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let operation = match operation.to_str() {
         Some("csv") => Operation::Csv,
         Some("mail") => Operation::Mail,
+        Some("ooxml") => Operation::Ooxml,
         _ => return Err("unsupported operation".into()),
     };
     let client = Client::open(Path::new(&directory), app)?;
@@ -52,6 +53,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ) => {
                 println!(
                     "OK {id} mail {bytes} {leaf_parts} {decoded_bytes} {attachments} {attachment_bytes}"
+                );
+                return Ok(());
+            }
+            Event::Completed(
+                id,
+                Profile::Ooxml {
+                    bytes,
+                    entries,
+                    uncompressed_bytes,
+                    kind,
+                },
+            ) => {
+                println!(
+                    "OK {id} ooxml {bytes} {entries} {uncompressed_bytes} {}",
+                    kind.wire()
                 );
                 return Ok(());
             }

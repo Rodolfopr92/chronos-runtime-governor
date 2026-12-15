@@ -32,11 +32,19 @@ def main():
     mount = fixture_mount()
     with tempfile.TemporaryDirectory(prefix="chronos-capacity-") as scratch, ExitStack() as stack:
         runtime = Path(scratch)
+        log = stack.enter_context(tempfile.TemporaryFile(dir=runtime))
+        original = runtime / "original.csv"
+        original.write_bytes(CSV)
+        original.chmod(0o400)
+        def identity():
+            st = original.stat()
+            return (st.st_dev, st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns)
+        before_input = identity()
         daemon = subprocess.Popen(
             [BINS / "chronos-craft-service", runtime, BINS / "chronos-craft-worker", parent,
              "gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor"],
             env={**os.environ, "TMPDIR": str(mount)},
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
         )
         filler = mount / "bounded-filler"
         try:
@@ -111,23 +119,28 @@ def main():
             assert os.statvfs(mount).f_bavail == 1
             print("strict_storage multichunk=storage-full first_page_written=1 admissions=0")
 
-            for pages, phase in [(1, "worker-input"), (2, "worker-output")]:
+            for pages, phase in [(1, "worker-input-copy"), (2, "worker-output-write")]:
                 os.truncate(filler, written - pages * page)
                 assert os.statvfs(mount).f_bavail == pages
+                offset = os.fstat(log.fileno()).st_size
                 with socket.socket(socket.AF_UNIX) as peer:
                     peer.settimeout(5)
                     peer.connect(str(directory / "service.sock"))
                     peer.sendall(f"CHRONOS/2 gridcraft {token} csv {len(CSV)}\n".encode())
                     with peer.makefile("rb") as reply:
                         assert reply.readline(256) == b"READY\n"
-                        peer.sendall(CSV)
+                        peer.sendall(original.read_bytes())
                         job = reply.readline(256).strip().split()
                         assert len(job) == 2 and job[0] == b"JOB", job
                         assert reply.readline(256).strip() == b"FAILED " + job[1] + b" execution"
                 assert monitor(directory, "monitor") == (8, 512, 1, pages, 0, 0)
                 assert os.statvfs(mount).f_bavail == pages
                 assert daemon.poll() is None and not list(parent.glob("chronos-*"))
-                print(f"strict_storage phase_inferred={phase} free_pages={pages} terminal=execution")
+                diagnostics = os.pread(log.fileno(), 65536, offset).splitlines()
+                expected = f"chronos-worker-storage stage={phase} errno=ENOSPC".encode()
+                assert [line for line in diagnostics if line.startswith(b"chronos-worker-storage ")] == [expected], diagnostics
+                assert identity() == before_input and original.read_bytes() == CSV
+                print(f"strict_storage phase={phase} errno=ENOSPC free_pages={pages} terminal=execution")
             filler.unlink()
             assert not list(mount.iterdir()), "staging name leaked"
             with ExitStack() as next_stack:

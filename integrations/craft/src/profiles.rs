@@ -17,12 +17,12 @@ pub(crate) fn profile(mode: &str) -> ResourceProfile {
     // Both currently supported operations intentionally retain the verified
     // default; distinct entries allow later measured policy differentiation.
     assert!(
-        matches!(mode, "csv" | "mail" | "probe"),
+        matches!(mode, "csv" | "mail" | "probe" | "ooxml"),
         "trusted operation registry"
     );
     ResourceProfile {
         domain: ExecutionDomain::Offline,
-        reservation_mib: 192,
+        reservation_mib: if mode == "ooxml" { 320 } else { 192 },
         memory_max_mib: 160,
         address_space_mib: 128,
         cpu_millicores: 1000,

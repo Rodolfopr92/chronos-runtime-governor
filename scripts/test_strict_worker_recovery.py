@@ -11,6 +11,8 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +84,7 @@ def job(reader):
     return ident
 
 
-def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queued_pilot=None):
+def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queued_pilot=None, race_pilot=None):
     with tempfile.TemporaryDirectory(prefix="chronos-strict-recovery-") as scratch, ExitStack() as stack:
         base = Path(scratch)
         runtime = base / "runtime"
@@ -126,6 +128,10 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queue
             blocker_job = job(second)
             blocker_group, _ = open_group(stack, parent, base / "second/ready")
             assert monitor(directory, "monitor")[:2] == (6, 128)
+            if race_pilot:
+                return race_release_and_exit(parent, base, runtime, directory, race_pilot, peer_app,
+                                             peer_op, failed_fds[0], first, failed_job,
+                                             pending_blocker, second, blocker_job)
             if queued_pilot:
                 payload = base / "queued-pilot"
                 payload.write_bytes(MAIL if peer_op == "mail" else CSV)
@@ -228,11 +234,82 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
             client.kill()
             client.communicate()
 
+def race_release_and_exit(parent, base, runtime, directory, pilot, role, operation,
+                          failed_fd, first, failed_id, blocker, second, blocker_id):
+    body = MAIL if operation == "mail" else CSV
+    document = base / "race-input"
+    document.write_bytes(body)
+    env = os.environ.copy()
+    env.pop("CHRONOS_PILOT_VERIFY_CANCEL", None)
+    with subprocess.Popen([pilot, "chronos-profile", runtime, document], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as client:
+        try:
+            until(lambda: monitor(directory, "admission")[:5] == (1, 2, 0, 0, 0), seconds=1.4)
+            gate = threading.Barrier(2)
+
+            def trigger(action):
+                gate.wait(timeout=2)
+                action()
+
+            # Neither trigger waits for the other's system call or observation.
+            # The first worker is disposed using its previously verified pidfd.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                release = pool.submit(trigger, lambda: signal.pidfd_send_signal(failed_fd, signal.SIGKILL))
+                disconnect = pool.submit(trigger, client.kill)
+                release.result(timeout=3)
+                disconnect.result(timeout=3)
+            out, err = client.communicate(timeout=5)
+            assert client.returncode in (-signal.SIGKILL, 0), (out, err, client.returncode)
+            assert first.readline(256).split() == [b"FAILED", failed_id]
+            assert first.readline(1) == b"", "duplicate blocker terminal"
+        finally:
+            if client.poll() is None:
+                client.kill()
+                client.communicate()
+
+    blocker.sendall(b"C")
+    assert second.readline(256).split() == [b"CANCELLED", blocker_id]
+    until(lambda: monitor(directory, "monitor")[:2] == (8, 512), seconds=8)
+    waiting, admitted, rejected, timeout, abandoned, *_ = monitor(directory, "admission")
+    slots, memory, completed, failed, cancelled, terminal_timeout = monitor(directory, "monitor")
+    assert (waiting, rejected, timeout, failed, terminal_timeout) == (0, 0, 0, 1, 0)
+    assert slots == 8 and memory == 512
+    observed = (admitted, abandoned, completed, cancelled)
+    valid = {(2, 1, 0, 1): "abandoned-before-admission",
+             (3, 0, 0, 2): "admitted-then-cancelled",
+             (3, 0, 1, 1): "admitted-and-completed"}
+    assert observed in valid, observed
+    if client.returncode == 0:
+        assert valid[observed] == "admitted-and-completed"
+        lines = out.splitlines()
+        assert len(lines) == 2 and lines[0].startswith(b"JOB ") and not err
+        expected = b"csv 2 2" if operation == "csv" else b"mail 1 0"
+        assert lines[1] == b"OK " + lines[0][4:] + b" " + expected
+    assert not list(parent.glob("chronos-*")), "worker group survived race drain"
+
+    # Distinct input, not a replay of a possibly completed submission.
+    fresh = base / "fresh-input"
+    fresh.write_bytes(b"a,b\n1,2\n3,4\n" if operation == "csv" else
+                      b"Content-Type: text/plain\r\n\r\nDistinct body")
+    followup = subprocess.run([pilot, "chronos-profile", runtime, fresh], env=env,
+                              capture_output=True, check=True, timeout=8)
+    lines = followup.stdout.splitlines()
+    expected = b"csv 3 2" if operation == "csv" else b"mail 1 0"
+    assert len(lines) == 2 and lines[0].startswith(b"JOB ")
+    assert lines[1] == b"OK " + lines[0][4:] + b" " + expected
+    assert monitor(directory, "admission")[:5] == (0, admitted + 1, 0, 0, abandoned)
+    assert monitor(directory, "monitor") == (8, 512, completed + 1, 1, cancelled, 0)
+    print(f"release-vs-exit {role}: {valid[observed]}; distinct input recovered", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     parser.add_argument("--queued-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
+    parser.add_argument("--race-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     args = parser.parse_args()
+    if args.race_pilots and (args.pilots or args.queued_pilots):
+        parser.error("--race-pilots cannot be combined with other pilot modes")
     if args.pilots and args.queued_pilots:
         parser.error("--pilots and --queued-pilots are mutually exclusive")
     parent = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
@@ -241,6 +318,10 @@ def main():
     if args.pilots:
         exercise(parent, "gridcraft", "mailcraft", "csv", "mail", args.pilots[0].resolve(strict=True))
         exercise(parent, "mailcraft", "gridcraft", "mail", "csv", args.pilots[1].resolve(strict=True))
+    elif args.race_pilots:
+        for _ in range(4):
+            exercise(parent, "gridcraft", "mailcraft", "csv", "mail", race_pilot=args.race_pilots[1].resolve(strict=True))
+            exercise(parent, "mailcraft", "gridcraft", "mail", "csv", race_pilot=args.race_pilots[0].resolve(strict=True))
     elif args.queued_pilots:
         exercise(parent, "gridcraft", "mailcraft", "csv", "mail", queued_pilot=args.queued_pilots[1].resolve(strict=True))
         exercise(parent, "mailcraft", "gridcraft", "mail", "csv", queued_pilot=args.queued_pilots[0].resolve(strict=True))

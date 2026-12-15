@@ -40,13 +40,27 @@ def overlay(root):
         ('    if mode == "probe" {',
          '    if qa_resource::child(mode) { return Ok(()); }\n    if mode == "probe" {'),
         ('    let file = File::open("/proc/self/fd/0")?;',
-         '    if mode == "csv" { qa_resource::exercise(File::open("/proc/self/fd/0")?)?; }\n'
+         '    if mode == "csv" && qa_resource::exercise(File::open("/proc/self/fd/0")?)? { return Ok(()); }\n'
          '    let file = File::open("/proc/self/fd/0")?;'),
     ])
     (worker.parent / "qa_resource").mkdir()
     # Keep Cargo from treating the helper as a separate binary target.
     (worker.parent / "qa_resource/mod.rs").write_text(RUST_FIXTURE.read_text())
     modify(src / "isolated.rs", [
+        ('    let start = Instant::now();\n    loop {',
+         '    let start = Instant::now();\n'
+         '    if std::env::var_os("CHRONOS_QA_DELAYED_OBSERVATION").is_some_and(|p| std::fs::remove_file(p).is_ok()) {\n'
+         '        loop {\n'
+         '            if let Some(status) = child.0.as_mut().unwrap().try_wait().expect("fixture wait") {\n'
+         '                assert!(status.success(), "fixture must exit successfully");\n'
+         '                eprintln!("QARES successful-exit {}", start.elapsed().as_micros());\n'
+         '                break;\n'
+         '            }\n'
+         '            assert!(start.elapsed() < Duration::from_secs(14), "fixture observation watchdog");\n'
+         '            std::thread::sleep(Duration::from_millis(5));\n'
+         '        }\n'
+         '    }\n    loop {'),
+
         ('.stderr(Stdio::null())', '.stderr(Stdio::inherit())'),
         ('        if let Some(group) = &group\n            && group\n'
          '                .cpu_usage_usec()\n'
@@ -134,14 +148,17 @@ def run(service, worker, dest):
         raise SystemExit("requires the dedicated delegated CHRONOS test unit")
     if len(os.sched_getaffinity(0)) < 2:
         raise SystemExit("requires >=2 runnable CPUs to verify production CPU throttling")
+    assert os.sysconf("SC_CLK_TCK") == 100, "CPU fixture assumes 100 user ticks per second"
     found = []
     expected_cap = (8, 512)
     with tempfile.TemporaryDirectory(prefix="chr-lim-") as tmp:
         directory = Path(tmp)
+        delayed_observation = directory / "observe-on-exit"
         with tempfile.TemporaryFile() as diagnostic:
             daemon = subprocess.Popen(
                 [service, directory, worker, parent, "gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env={**os.environ, "CHRONOS_QA_DELAYED_OBSERVATION": str(delayed_observation)},
             )
 
             def collect():
@@ -183,17 +200,20 @@ def run(service, worker, dest):
                         assert response.readline(1) == b""
                 assert monitor(runtime, "admission")[:5] == (0, 0, 0, 0, 0)
                 cases = [("oom!", False), ("addr", False), ("cpu!", True), ("pids", False),
-                         ("wall", True), ("wall", False), ("out!", False)]
+                         ("wall", True), ("wall", False), ("out!", False), ("over", True), ("late", True)]
                 for index, (mode, detailed) in enumerate(cases):
                     offset = os.fstat(diagnostic.fileno()).st_size
                     start = time.monotonic_ns()
+                    if mode in ("over", "late"):
+                        delayed_observation.touch(exist_ok=False)
                     with ExitStack() as stack:
                         version = 1 if mode == "out!" else 2
                         operation = "csv-limits" if detailed else "csv"
                         failed = fault_request(stack, runtime, credential, mode, version, operation)
                         ident = job(failed)
                         admitted_at = time.monotonic_ns()
-                        code = {"cpu!": b"worker-cpu-budget", "wall": b"worker-wall-deadline"}[mode] if detailed else b"execution"
+                        code = {"cpu!": b"worker-cpu-budget", "wall": b"worker-wall-deadline",
+                                "over": b"worker-cpu-budget", "late": b"worker-wall-deadline"}[mode] if detailed else b"execution"
                         expected_terminal = [b"FAILED", ident] + ([code] if version == 2 else [])
                         assert failed.readline(256).split() == expected_terminal
                         assert failed.readline(1) == b""
@@ -223,6 +243,18 @@ def run(service, worker, dest):
                     elif mode == "wall":
                         assert row["supervisor_trigger"]["kind"] == "wall", row
                         assert row["supervisor_trigger"]["elapsed_us"] >= 10_000_000, row
+                    elif mode in ("over", "late"):
+                        assert not delayed_observation.exists()
+                        exited = re.search(r"(?m)^QARES successful-exit ([0-9]+)$", log)
+                        assert exited and "supervisor_trigger" not in row, log
+                        row["successful_exit_observation_us"] = int(exited[1])
+                        if mode == "over":
+                            assert row["successful_exit_observation_us"] < 10_000_000, row
+                            row["cpu_budget_overshoot_us"] = row["cpu"]["usage_usec"] - 5_000_000
+                            assert row["cpu_budget_overshoot_us"] >= 0, row
+                        else:
+                            assert row["successful_exit_observation_us"] >= 10_000_000, row
+                            assert row["cpu"]["usage_usec"] < 5_000_000, row
                     elif mode == "out!":
                         assert "QARES worker attempt-output-1025" in log and "QARES worker output-cap-absent" not in log, log
                         assert row["worker_wrapper_exit"]["output_bytes"] == 1024, row

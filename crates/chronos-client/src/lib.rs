@@ -5,6 +5,7 @@
 pub enum Operation {
     Csv,
     Mail,
+    Ooxml,
 }
 
 impl Operation {
@@ -12,6 +13,7 @@ impl Operation {
         match self {
             Self::Csv => "csv",
             Self::Mail => "mail",
+            Self::Ooxml => "ooxml",
         }
     }
 }
@@ -21,6 +23,34 @@ pub const MAX_LINE: usize = 256;
 pub const MAX_CSV_RECORDS: usize = 100_000;
 pub const MAX_CSV_FIELDS: usize = 256;
 pub const MAX_MAIL_PARTS: usize = 128;
+pub const MAX_OOXML_ENTRIES: u64 = 256;
+pub const MAX_OOXML_EXPANDED: u64 = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfficeKind {
+    Docx,
+    Xlsx,
+    Pptx,
+}
+
+impl OfficeKind {
+    pub const fn from_wire(value: u64) -> Option<Self> {
+        match value {
+            1 => Some(Self::Docx),
+            2 => Some(Self::Xlsx),
+            3 => Some(Self::Pptx),
+            _ => None,
+        }
+    }
+
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Docx => 1,
+            Self::Xlsx => 2,
+            Self::Pptx => 3,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -29,6 +59,12 @@ pub enum Profile {
         records: u64,
         max_fields: u64,
         delimiter: char,
+    },
+    Ooxml {
+        bytes: u64,
+        entries: u64,
+        uncompressed_bytes: u64,
+        kind: OfficeKind,
     },
     Mail {
         bytes: u64,

@@ -28,6 +28,7 @@ struct Client {
     host: CraftHost,
     csv: bool,
     mail: bool,
+    ooxml: bool,
     monitor: bool,
     active: AtomicBool,
 }
@@ -137,13 +138,14 @@ fn retire_discovery(parent: &Path, path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
-fn application_policy(spec: &str) -> io::Result<(&str, bool, bool, bool)> {
+fn application_policy(spec: &str) -> io::Result<(&str, bool, bool, bool, bool)> {
     let (name, scope) = spec.split_once(':').unwrap_or((spec, "csv,mail"));
     match scope {
-        "csv" => Ok((name, true, false, false)),
-        "mail" => Ok((name, false, true, false)),
-        "csv,mail" | "mail,csv" => Ok((name, true, true, false)),
-        "monitor" => Ok((name, false, false, true)),
+        "csv" => Ok((name, true, false, false, false)),
+        "mail" => Ok((name, false, true, false, false)),
+        "csv,mail" | "mail,csv" => Ok((name, true, true, false, false)),
+        "ooxml" => Ok((name, false, false, true, false)),
+        "monitor" => Ok((name, false, false, false, true)),
         _ => Err(other("invalid application operation scope")),
     }
 }
@@ -195,7 +197,7 @@ impl LocalService {
             .map_err(|_| other("workspace unavailable"))?;
         let mut clients = HashMap::new();
         for spec in applications {
-            let (name, csv, mail, monitor) = application_policy(spec)?;
+            let (name, csv, mail, ooxml, monitor) = application_policy(spec)?;
             if clients.contains_key(name) {
                 return Err(other("duplicate application"));
             }
@@ -205,7 +207,7 @@ impl LocalService {
                 name,
                 WorkspaceLimits {
                     max_outstanding: 1,
-                    memory_budget_mb: 200,
+                    memory_budget_mb: if ooxml { 320 } else { 200 },
                 },
                 worker,
                 cgroup_parent,
@@ -227,6 +229,7 @@ impl LocalService {
                     host,
                     csv,
                     mail,
+                    ooxml,
                     monitor,
                     active: AtomicBool::new(false),
                 },
@@ -376,6 +379,9 @@ fn session(
     uid: u32,
     control: (&Governor, &WorkspaceRuntime),
 ) -> io::Result<()> {
+    let trace =
+        std::env::var_os("CHRONOS_CRAFT_PHASE_TRACE").as_deref() == Some(std::ffi::OsStr::new("1"));
+    let authentication_started = trace.then(Instant::now);
     let (mut stream, peer) = checked_peer(stream, runtime)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
@@ -401,11 +407,16 @@ fn session(
     if words[3] == "caps" && words[4] == "0" {
         return writeln!(
             stream,
-            "CAPS {version}{}{}{}{}",
+            "CAPS {version}{}{}{}{}{}",
             if client.csv { " csv" } else { "" },
             if client.mail { " mail" } else { "" },
+            if version == 2 && client.ooxml {
+                " ooxml"
+            } else {
+                ""
+            },
             if client.monitor { " monitor" } else { "" },
-            if version == 2 && (client.csv || client.mail) {
+            if version == 2 && (client.csv || client.mail || client.ooxml) {
                 " limit-errors"
             } else {
                 ""
@@ -454,12 +465,15 @@ fn session(
         }
         return stream.write_all(b"END\n");
     }
-    let detailed_limits = version == 2 && matches!(words[3], "csv-limits" | "mail-limits");
+    let detailed_limits =
+        version == 2 && matches!(words[3], "csv-limits" | "mail-limits" | "ooxml-limits");
     let operation = match words[3] {
         "csv-limits" if detailed_limits && client.csv => Operation::ProfileCsv,
         "mail-limits" if detailed_limits && client.mail => Operation::ProfileMail,
         "csv" if client.csv => Operation::ProfileCsv,
         "mail" if client.mail => Operation::ProfileMail,
+        "ooxml-limits" if detailed_limits && client.ooxml => Operation::ProfileOoxml,
+        "ooxml" if version == 2 && client.ooxml => Operation::ProfileOoxml,
         _ => return stream.write_all(b"ERR operation\n"),
     };
     if !words[4].bytes().all(|b| b.is_ascii_digit()) {
@@ -479,6 +493,8 @@ fn session(
         return stream.write_all(b"ERR application-busy\n");
     }
     let lease = SessionLease(&client.active);
+    // Opt-in only: sanitized, successful-workload traces to local stderr.
+    let staging_started = trace.then(Instant::now);
     let mut file = match tempfile::tempfile() {
         Ok(file) => file,
         Err(error) if version == 2 && error.raw_os_error() == Some(libc::ENOSPC) => {
@@ -513,6 +529,7 @@ fn session(
     if stop.is_cancelled() {
         return stream.write_all(b"ERR shutdown\n");
     }
+    let admission_started = trace.then(Instant::now);
     // At most two seconds in the workspace FIFO, before job registration.
     // The existing per-session lease bounds staged inputs while waiting.
     let admitted = runtime.block_on(async {
@@ -546,10 +563,12 @@ fn session(
     let cancel = job.cancellation_token();
     // Cancel on any early return, including disconnected or slow clients.
     let _cancel_on_drop = cancel.clone().drop_guard();
+    let admitted_at = trace.then(Instant::now);
     stream.write_all(format!("JOB {id}\n").as_bytes())?;
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     runtime.spawn(async move {
-        let _ = send.send(job.wait().await);
+        let result = job.wait().await;
+        let _ = send.send((result, trace.then(Instant::now)));
     });
     let deadline = Instant::now() + SESSION_TIMEOUT;
     let mut controls = 0;
@@ -559,11 +578,19 @@ fn session(
             return stream.write_all(b"ERR deadline\n");
         }
         match receive.try_recv() {
-            Ok(Ok(result)) => {
+            Ok((Ok(result), published_at)) => {
+                let noticed_at = trace.then(Instant::now);
                 let output = match result.profile {
                     Profile::Csv(p) => format!(
                         "OK {id} csv {} {} {} {}\n",
                         p.bytes, p.records, p.max_fields, p.delimiter as u32
+                    ),
+                    Profile::Ooxml(p) => format!(
+                        "OK {id} ooxml {} {} {} {}\n",
+                        p.input_bytes,
+                        p.entries,
+                        p.uncompressed_bytes,
+                        p.kind.wire()
                     ),
                     Profile::Mail(p) => format!(
                         "OK {id} mail {} {} {} {} {}\n",
@@ -575,13 +602,45 @@ fn session(
                     ),
                 };
                 drop(lease);
-                return stream.write_all(output.as_bytes());
+                let written = stream.write_all(output.as_bytes());
+                if let (
+                    true,
+                    Some(authentication),
+                    Some(staging),
+                    Some(admission),
+                    Some(admitted),
+                    Some(published),
+                    Some(noticed),
+                ) = (
+                    written.is_ok(),
+                    authentication_started,
+                    staging_started,
+                    admission_started,
+                    admitted_at,
+                    published_at,
+                    noticed_at,
+                ) {
+                    let terminal = Instant::now();
+                    let mut stderr = io::stderr().lock();
+                    let _ = writeln!(
+                        stderr,
+                        "CHRONOS_PHASE_US {} {} {} {} {} {} {}",
+                        words[3],
+                        (staging - authentication).as_micros(),
+                        (admission - staging).as_micros(),
+                        (admitted - admission).as_micros(),
+                        (published - admitted).as_micros(),
+                        (noticed - published).as_micros(),
+                        (terminal - noticed).as_micros(),
+                    );
+                }
+                return written;
             }
-            Ok(Err(chronos_core::ChronosError::Cancelled)) => {
+            Ok((Err(chronos_core::ChronosError::Cancelled), _)) => {
                 drop(lease);
                 return stream.write_all(format!("CANCELLED {id}\n").as_bytes());
             }
-            Ok(Err(error)) => {
+            Ok((Err(error), _)) => {
                 drop(lease);
                 if version == 1 {
                     return writeln!(stream, "FAILED {id}");
@@ -697,7 +756,7 @@ mod tests {
     fn app_operation_scope_is_explicit() {
         assert_eq!(
             application_policy("gridcraft:csv").unwrap(),
-            ("gridcraft", true, false, false)
+            ("gridcraft", true, false, false, false)
         );
         assert!(application_policy("gridcraft:exec").is_err());
     }

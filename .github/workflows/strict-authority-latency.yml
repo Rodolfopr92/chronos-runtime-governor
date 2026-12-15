@@ -1,0 +1,80 @@
+name: Strict authority phase latency
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'integrations/craft/src/service.rs'
+      - 'scripts/test_native_craft_soak.py'
+      - '.github/workflows/strict-authority-latency.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: craft-latency-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-cli-pilots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap libssl-dev pkg-config
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/gridcraft
+          ref: 0a7149122223aeceef92076189c9a6ab55c7f03b
+          path: upstream/gridcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: UCSLabs/mailcraft
+          ref: 1f3717f707395379d699bc4a6cd979c43e7e05d6
+          path: upstream/mailcraft
+          persist-credentials: false
+      - name: Prepare pinned local source overlays
+        run: |
+          python3 scripts/prepare_craft_pilot.py gridcraft upstream/gridcraft
+          python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
+      - name: Build actual upstream CLI packages
+        id: pilot_build
+        run: |
+          # The exact Chronos compiler applies to upstream overlays too.
+          export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' rust-toolchain.toml)"
+          bash scripts/verify_rust_pin.sh
+          # Resolve the local SDK path once; retain and audit the upstream lock deltas.
+          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/gridcraft-meta.json
+          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/mailcraft-meta.json
+          python3 scripts/check_craft_pilot_lock.py upstream/gridcraft upstream/mailcraft
+          cargo build --release --locked --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
+          cargo build --release --locked --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
+          cargo build --release --locked --manifest-path integrations/craft/Cargo.toml --bins
+      - name: Matched optimized strict workloads, tracing off/on/on/off
+        run: |
+          mkdir -p "$RUNNER_TEMP/phase-latency"
+          for item in off-1 on-1 on-2 off-2; do
+            trace=0
+            if [[ "$item" == on-* ]]; then trace=1; fi
+            sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+              --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+              --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
+              --property=CPUQuota=200% --property=RuntimeMaxSec=75 --working-directory="$PWD" \
+              --setenv="CHRONOS_CRAFT_PHASE_TRACE=$trace" \
+              /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+              python3 "$PWD/scripts/test_native_craft_soak.py" \
+              "$PWD/upstream/gridcraft/target/release/gridcraft-cli" \
+              "$PWD/upstream/mailcraft/target/release/mailcraft-cli" \
+              --bins "$PWD/integrations/craft/target/release" \
+              --seconds 30 --output "$RUNNER_TEMP/phase-latency/$item.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-authority-phase-latency
+          path: ${{ runner.temp }}/phase-latency/

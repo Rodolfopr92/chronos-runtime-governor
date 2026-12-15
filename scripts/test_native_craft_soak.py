@@ -321,7 +321,48 @@ def soak(options, report):
             p.name for p in parent.iterdir() if p.name not in {"sample.csv", "sample.eml", "authority.lock", "staging"})
         report["remaining_visible_staging_entries"] = sorted(p.name for p in staging.iterdir())
         diagnostics.seek(offset)
-        rows = telemetry(diagnostics.read().decode().splitlines())
+        lines = diagnostics.read().decode().splitlines()
+        rows = telemetry(lines)
+        phases = {op: [] for op in ("csv", "mail")}
+        for line in lines:
+            if line.startswith("CHRONOS_PHASE_US "):
+                _, operation, *values = line.split()
+                sample = tuple(int(value) for value in values)
+                require(operation in phases and len(sample) == 6 and min(sample) >= 0,
+                        "invalid phase trace")
+                phases[operation].append(sample)
+        phase_names = ("authenticated_request_header", "staging_upload", "submit_fair", "admit_to_wait_ready",
+                       "wait_ready_to_session_observed", "observed_to_terminal_write")
+        report["authority_phases_ms"] = {
+            op: {"samples": len(samples), **{
+                name: distro([sample[i] / 1000 for sample in samples])
+                for i, name in enumerate(phase_names)}}
+            for op, samples in phases.items() if samples}
+        nested = {op: [] for op in ("csv", "mail")}
+        worker_names = ("private_copy_and_output_setup", "cgroup_create",
+                        "launcher_create", "spawn_return_to_exit_observation",
+                        "descendant_drain_final_accounting_removal")
+        for line in lines:
+            if line.startswith("CHRONOS_WORKER_PHASE_US "):
+                _, operation, *values = line.split()
+                sample = tuple(map(int, values))
+                require(operation in nested and len(sample) == len(worker_names)
+                        and min(sample) >= 0, "invalid worker phase trace")
+                nested[operation].append(sample)
+        report["worker_phases_ms"] = {
+            op: {"samples": len(samples), **{
+                name: distro([sample[i] / 1000 for sample in samples])
+                for i, name in enumerate(worker_names)}}
+            for op, samples in nested.items() if samples}
+        report["phase_trace_opt_in"] = os.environ.get("CHRONOS_CRAFT_PHASE_TRACE") == "1"
+        if failure is None:
+            if report["phase_trace_opt_in"]:
+                require(all(phases.values()) and sum(map(len, phases.values())) == len(ids),
+                        "authority traces did not reconcile to successful CLI jobs")
+                require(all(nested.values()) and sum(map(len, nested.values())) == len(ids),
+                        "worker traces did not reconcile to successful CLI jobs")
+            else:
+                require(not any(phases.values()) and not any(nested.values()), "authority tracing unexpectedly enabled")
         report["worker_groups"] = {
             "observations": len(rows),
             "peak_charged_memory_bytes": max((r["memory_peak_bytes"] for r in rows

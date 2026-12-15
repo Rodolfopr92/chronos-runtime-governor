@@ -194,6 +194,68 @@ impl IsolatedCraft {
     }
 }
 
+#[derive(Debug)]
+pub struct OfficeProfile {
+    pub input_bytes: u64,
+    pub entries: u64,
+    pub uncompressed_bytes: u64,
+    pub kind: chronos_client::OfficeKind,
+}
+
+impl IsolatedCraft {
+    pub async fn ooxml_fair(
+        &self,
+        runtime: &WorkspaceRuntime,
+        file: File,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> ChronosResult<CooperativeJob<OfficeProfile>> {
+        check_file(&file)?;
+        let parent = self
+            .cgroup_parent
+            .clone()
+            .ok_or_else(|| failed("OOXML requires strict worker isolation"))?;
+        let executable = self.executable.clone();
+        let profile = crate::profiles::profile("ooxml");
+        runtime
+            .submit_blocking_fair(
+                WorkspaceOperation::AttachmentProcessing,
+                profile.reservation_mib,
+                timeout,
+                cancel,
+                move |token| {
+                    let response = run_worker(
+                        &executable,
+                        "ooxml",
+                        file,
+                        &token,
+                        Duration::from_millis(profile.wall_time_ms),
+                        Some(&parent),
+                    )?;
+                    let v = numbers(&response, "ooxml", 4)?;
+                    let kind = chronos_client::OfficeKind::from_wire(v[3] as u64)
+                        .ok_or_else(|| failed("invalid worker OOXML kind"))?;
+                    if v[0] == 0
+                        || v[0] > MAX_BYTES
+                        || v[1] == 0
+                        || v[1] as u64 > chronos_client::MAX_OOXML_ENTRIES
+                        || v[2] == 0
+                        || v[2] as u64 > chronos_client::MAX_OOXML_EXPANDED
+                    {
+                        return Err(failed("invalid worker OOXML counts"));
+                    }
+                    Ok(OfficeProfile {
+                        input_bytes: v[0] as u64,
+                        entries: v[1] as u64,
+                        uncompressed_bytes: v[2] as u64,
+                        kind,
+                    })
+                },
+            )
+            .await
+    }
+}
+
 /// Check the actual strict worker before publishing service readiness.
 /// Probe is a fixed diagnostic, never a client-selectable operation.
 pub(crate) fn verify_sandbox(executable: &Path, parent: &Path) -> ChronosResult<()> {
@@ -252,6 +314,9 @@ impl Drop for Reap {
     }
 }
 
+#[doc(hidden)]
+pub const WORKER_STDOUT_ENOSPC_EXIT: i32 = 73;
+
 fn run_worker(
     executable: &Path,
     mode: &str,
@@ -279,6 +344,11 @@ fn run_worker(
     // In strict mode never expose the caller's original inode. Linux procfs
     // can reopen a read-only descriptor with different access flags when
     // inode permissions allow it. Copy into a bounded anonymous staging file.
+    let trace = cgroup_parent.is_some()
+        && mode != "probe"
+        && std::env::var_os("CHRONOS_CRAFT_PHASE_TRACE").as_deref()
+            == Some(std::ffi::OsStr::new("1"));
+    let copy_started = trace.then(Instant::now);
     let source = if cgroup_parent.is_some() {
         let mut staged = tempfile::tempfile().map_err(|_| failed("cannot stage worker input"))?;
         let mut buffer = [0u8; 16384];
@@ -297,9 +367,12 @@ fn run_worker(
             if total as u64 > profile.max_input_bytes {
                 return Err(failed("worker input exceeds limit"));
             }
-            staged
-                .write_all(&buffer[..count])
-                .map_err(|_| failed("cannot stage worker input"))?;
+            staged.write_all(&buffer[..count]).map_err(|error| {
+                if error.raw_os_error() == Some(libc::ENOSPC) {
+                    eprintln!("chronos-worker-storage stage=worker-input-copy errno=ENOSPC");
+                }
+                failed("cannot stage worker input")
+            })?;
         }
         staged
             .rewind()
@@ -317,10 +390,12 @@ fn run_worker(
         .map_err(|_| failed("cannot duplicate output"))?;
     // Declared before the child guard: on unwind the direct child is reaped
     // first, then the whole cgroup is killed/drained before returning.
+    let cgroup_started = trace.then(Instant::now);
     let group = cgroup_parent
         .map(|parent| Group::create(parent, profile))
         .transpose()
         .map_err(|_| failed("cannot allocate worker cgroup"))?;
+    let launch_started = trace.then(Instant::now);
     let mut command = if let Some(group) = &group {
         // This trusted launcher joins its group BEFORE executing bubblewrap.
         // No untrusted bytes are read outside the namespace.
@@ -356,10 +431,29 @@ fn run_worker(
         {
             child.0.take();
             if !status.success() {
+                if mode != "probe" && status.code() == Some(WORKER_STDOUT_ENOSPC_EXIT) {
+                    eprintln!("chronos-worker-storage stage=worker-output-write errno=ENOSPC");
+                }
                 return Err(failed("limited worker failed"));
             }
             let observed_before_deadline = start.elapsed() < wall_time;
+            let exit_observed = trace.then(Instant::now);
             let final_cpu = group.map(Group::finish).transpose();
+            if let (Some(copy), Some(cgroup), Some(launch), Some(exit)) =
+                (copy_started, cgroup_started, launch_started, exit_observed)
+            {
+                let mut stderr = std::io::stderr().lock();
+                let _ = writeln!(
+                    stderr,
+                    "CHRONOS_WORKER_PHASE_US {} {} {} {} {} {}",
+                    mode,
+                    (cgroup - copy).as_micros(),
+                    (launch - cgroup).as_micros(),
+                    (start - launch).as_micros(),
+                    (exit - start).as_micros(),
+                    exit.elapsed().as_micros()
+                );
+            }
             accept_completed(
                 observed_before_deadline,
                 final_cpu,
@@ -432,7 +526,7 @@ fn limits(command: &mut Command, profile: ResourceProfile) -> &mut Command {
 #[doc(hidden)]
 pub fn launch_sandbox(group: &Path, executable: &Path, mode: &str) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
-    if !matches!(mode, "csv" | "mail" | "probe") {
+    if !matches!(mode, "csv" | "mail" | "probe" | "ooxml") {
         return Err(std::io::Error::other("invalid parser mode"));
     }
     std::fs::write(group.join("cgroup.procs"), std::process::id().to_string())?;

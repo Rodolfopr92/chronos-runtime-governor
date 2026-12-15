@@ -116,6 +116,15 @@ jobs:
             --property=RuntimeMaxSec=120 --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
             python3 "$PWD/scripts/test_strict_worker_recovery.py" --queued-pilots \
             "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
+      - name: Actual pilot termination races strict capacity reclamation
+        if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --property=RuntimeMaxSec=120 --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_strict_worker_recovery.py" --race-pilots \
+            "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
       - name: Real client disconnect, rediscovery, and completion before cancellation
         if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
         run: |

@@ -31,6 +31,30 @@ fn consume_cpu() {
     }
 }
 
+// Linux proc stat fields 14 and 15 are this process's user/system CPU ticks.
+fn cpu_ticks() -> io::Result<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat")?;
+    let fields: Vec<_> = stat.rsplit_once(')').ok_or_else(|| io::Error::other("missing stat comm"))?
+        .1.split_whitespace().collect();
+    [11, 12].into_iter().try_fold(0_u64, |sum, index| {
+        fields.get(index).and_then(|v| v.parse::<u64>().ok()).and_then(|v| sum.checked_add(v))
+            .ok_or_else(|| io::Error::other("invalid CPU ticks"))
+    })
+}
+
+fn finish_cpu() -> io::Result<()> {
+    let initial = cpu_ticks()?;
+    let wall = Instant::now();
+    let mut state = 1_u64;
+    while cpu_ticks()?.saturating_sub(initial) < 185 {
+        assert!(wall.elapsed() < Duration::from_secs(8), "bounded CPU fixture deadline");
+        for _ in 0..32768 {
+            state = black_box(state.wrapping_mul(7809847782465536322).wrapping_add(1));
+        }
+    }
+    Ok(())
+}
+
 pub fn child(kind: &str) -> bool {
     match kind {
         "qa-memory-child" => consume_memory(),
@@ -38,6 +62,7 @@ pub fn child(kind: &str) -> bool {
             marker("cpu-child-start");
             consume_cpu();
         }
+        "qa-cpu-finish-child" => finish_cpu().expect("CPU fixture"),
         "qa-idle-child" => thread::sleep(HOLD),
         _ => return false,
     }
@@ -103,6 +128,21 @@ pub fn exercise(mut input: std::fs::File) -> io::Result<bool> {
             return Err(io::Error::other("test submission failed after task denial"));
         }
         b"wall" => thread::sleep(HOLD),
+        b"late" | b"over" => {
+            if &prefix[12..] == b"late" {
+                thread::sleep(Duration::from_millis(10_150));
+            } else {
+                let mut children = (0..2).map(|_| Command::new("/worker")
+                    .arg("qa-cpu-finish-child").spawn()).collect::<io::Result<Vec<_>>>()?;
+                finish_cpu()?;
+                for child in &mut children {
+                    assert!(child.wait()?.success(), "CPU fixture child failed");
+                }
+            }
+            // A valid profile and process exit 0 must not be sufficient.
+            println!("csv 16 1 1 44");
+            return Ok(true);
+        }
         b"out!" => {
             marker("attempt-output-1025");
             io::stdout().write_all(&[42; 1025])?;

@@ -12,12 +12,14 @@ use tokio::runtime::Handle;
 pub enum Operation {
     ProfileCsv,
     ProfileMail,
+    ProfileOoxml,
 }
 
 #[derive(Debug)]
 pub enum Profile {
     Csv(CsvProfile),
     Mail(MailProfile),
+    Ooxml(crate::isolated::OfficeProfile),
 }
 
 #[derive(Debug)]
@@ -29,6 +31,7 @@ pub struct Completed {
 enum InnerJob {
     Csv(CooperativeJob<CsvProfile>),
     Mail(CooperativeJob<MailProfile>),
+    Ooxml(CooperativeJob<crate::isolated::OfficeProfile>),
 }
 
 /// An owned observation of a governor job, not a remote authorization token.
@@ -40,6 +43,7 @@ impl HostJob {
         match &self.0 {
             InnerJob::Csv(job) => job.id().to_string(),
             InnerJob::Mail(job) => job.id().to_string(),
+            InnerJob::Ooxml(job) => job.id().to_string(),
         }
     }
 
@@ -47,6 +51,7 @@ impl HostJob {
         match &self.0 {
             InnerJob::Csv(job) => job.cancel(),
             InnerJob::Mail(job) => job.cancel(),
+            InnerJob::Ooxml(job) => job.cancel(),
         }
     }
 
@@ -54,6 +59,7 @@ impl HostJob {
         match &self.0 {
             InnerJob::Csv(job) => job.cancellation_token(),
             InnerJob::Mail(job) => job.cancellation_token(),
+            InnerJob::Ooxml(job) => job.cancellation_token(),
         }
     }
 
@@ -64,6 +70,13 @@ impl HostJob {
                 Ok(Completed {
                     job_id: result.job_id.to_string(),
                     profile: Profile::Csv(result.output),
+                })
+            }
+            InnerJob::Ooxml(job) => {
+                let result = job.wait().await?;
+                Ok(Completed {
+                    job_id: result.job_id.to_string(),
+                    profile: Profile::Ooxml(result.output),
                 })
             }
             InnerJob::Mail(job) => {
@@ -144,6 +157,11 @@ impl CraftHost {
         cancel: &tokio_util::sync::CancellationToken,
     ) -> ChronosResult<HostJob> {
         match operation {
+            Operation::ProfileOoxml => self
+                .worker
+                .ooxml_fair(&self.workspace, file, timeout, cancel)
+                .await
+                .map(|job| HostJob(InnerJob::Ooxml(job))),
             Operation::ProfileCsv => self
                 .worker
                 .csv_fair(&self.workspace, file, timeout, cancel)
@@ -163,6 +181,9 @@ impl CraftHost {
     pub fn submit(&self, operation: Operation, file: File) -> ChronosResult<HostJob> {
         let _context = self.runtime.enter();
         match operation {
+            Operation::ProfileOoxml => Err(chronos_core::ChronosError::WorkloadFailed(
+                "OOXML requires strict fair admission".into(),
+            )),
             Operation::ProfileCsv => self
                 .worker
                 .csv(&self.workspace, file)

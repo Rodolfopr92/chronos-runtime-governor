@@ -48,3 +48,28 @@ The fixture checks the delegated unit name and CPU affinity and the existing ser
 ### Test observer correction
 
 The worker's real file-size rlimit applies to every writable regular descriptor. A local controlled `prlimit --fsize=1024:1024` subprocess failed writing stderr to an already-full disposable regular file and succeeded with a pipe. Keep worker stdout as a regular file under the production limit; the separate test evidence observer drains stderr through a pipe into a bounded file outside the worker limit. This corrects a fixture artifact, not a production ceiling. Strict result still requires hosted execution.
+
+## Successful-exit boundary and reservation ownership
+
+For the wall limit, the production supervisor uses monotonic observation of the
+successful direct-child status, not an inferred kernel exit timestamp. An
+otherwise successful child first observed at or after the wall limit is
+rejected, even if scheduler delay obscured the true exit time. A timely observed
+exit does not imply a timely group drain: the host still owns and holds the
+admission reservation through descendant cleanup and final group CPU sampling.
+The group must be empty before measuring final usage, and final accounting must
+succeed before an OK is possible. Drain time is not added to the direct child's
+wall observation; it still delays terminal delivery and reservation release.
+A stuck group can delay cleanup; no timeout turns this into a successful release.
+
+The strict regression now adds bounded `over` and `late` fixtures. A one-shot
+observer gate in the **test-only archived authority** ensures the production
+poll loop's first status read sees an actual successful wrapper exit. Neither
+resource limits nor production classification code are modified. The worker
+returns a valid profile with exit 0 after either three processes each accrue
+185 CPU ticks (100 Hz verified by the harness, each process below its five-second
+RLIMIT_CPU) or after waiting 10.15 seconds with negligible CPU. The tests require
+a typed terminal denial, the expected independent final kernel accounting,
+empty worker groups, restored reservations, and a subsequent unrelated success.
+Until the delegated runner completes, source/build validation alone is not
+strict execution evidence.

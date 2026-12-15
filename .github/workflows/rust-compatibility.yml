@@ -5,6 +5,7 @@ on:
       - 'apps/desktop/src-tauri/**'
       - 'crates/**'
       - 'integrations/craft/**'
+      - 'integrations/office/**'
       - 'Cargo.*'
       - '.github/workflows/rust-compatibility.yml'
   workflow_dispatch:
@@ -30,4 +31,5 @@ jobs:
           cargo +1.80.0 check --locked -p chronos-client
           cargo +1.89.0 check --locked -p chronos-core -p chronos-desktop
           cargo +1.95.0 check --locked --manifest-path integrations/craft/Cargo.toml
-          git diff --exit-code -- Cargo.lock integrations/craft/Cargo.lock
+          cargo +1.95.0 check --locked --manifest-path integrations/office/Cargo.toml
+          git diff --exit-code -- Cargo.lock integrations/craft/Cargo.lock integrations/office/Cargo.lock
