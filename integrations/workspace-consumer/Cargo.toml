@@ -1,0 +1,12 @@
+[package]
+name = "chronos-workspace-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "LicenseRef-Portfolio-Showcase"
+
+[workspace]
+resolver = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+chronos-client = { path = "../../crates/chronos-client", features = ["ooxml"] }

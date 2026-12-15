@@ -1,0 +1,386 @@
+{
+  "artifact_id": 16833862422,
+  "lost_terminal": {
+    "revision": "2582be950ed62a62da9264cb58723842b0152beb",
+    "test": "strict-craft-clis-lost-terminal",
+    "trials": [
+      {
+        "admitted_before_peer": 1,
+        "client": "gridcraft",
+        "duplicate_executions_observed": 0,
+        "elapsed_seconds": 0.338,
+        "finished_before_losing_reply": 1,
+        "peer": "mailcraft",
+        "peer_successes": 1,
+        "status": "PASS",
+        "submission_attempts_before_peer": 1,
+        "worker_groups_after_shutdown": 0
+      },
+      {
+        "admitted_before_peer": 1,
+        "client": "mailcraft",
+        "duplicate_executions_observed": 0,
+        "elapsed_seconds": 0.338,
+        "finished_before_losing_reply": 1,
+        "peer": "gridcraft",
+        "peer_successes": 1,
+        "status": "PASS",
+        "submission_attempts_before_peer": 1,
+        "worker_groups_after_shutdown": 0
+      }
+    ]
+  },
+  "revision": "2582be950ed62a62da9264cb58723842b0152beb",
+  "tiers": [
+    {
+      "admission": {
+        "abandoned": 0,
+        "admitted": 41,
+        "max_wait_usec": 0,
+        "peak_waiting": 0,
+        "rejected": 0,
+        "timed_out": 0,
+        "waiting": 0
+      },
+      "by_app": {
+        "gridcraft": 22,
+        "mailcraft": 19
+      },
+      "completed": 41,
+      "elapsed_seconds": 5.001,
+      "latency_ms": {
+        "gridcraft": {
+          "e2e": {
+            "max_ms": 128.821,
+            "n": 22,
+            "p50_ms": 124.684,
+            "p95_ms": 128.312,
+            "p99_ms": 128.821
+          },
+          "submit_to_job": {
+            "max_ms": 20.888,
+            "n": 22,
+            "p50_ms": 20.392,
+            "p95_ms": 20.62,
+            "p99_ms": 20.888
+          }
+        },
+        "mailcraft": {
+          "e2e": {
+            "max_ms": 128.238,
+            "n": 19,
+            "p50_ms": 124.554,
+            "p95_ms": 128.238,
+            "p99_ms": 128.238
+          },
+          "submit_to_job": {
+            "max_ms": 20.543,
+            "n": 19,
+            "p50_ms": 20.384,
+            "p95_ms": 20.543,
+            "p99_ms": 20.543
+          }
+        }
+      },
+      "process_peak_rss_kib": 5300,
+      "runner": [
+        "7.0.0-1020-azure",
+        "x86_64"
+      ],
+      "seconds": 5,
+      "state_after": {
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        },
+        "cancelled": 0,
+        "completed": 41,
+        "failed": 0,
+        "memory_mib": 512,
+        "slots": 8,
+        "timed_out": 0
+      },
+      "worker_groups": {
+        "cpu_pressure_some_usec": 2137,
+        "cpu_throttled_usec": 0,
+        "cpu_usec": 1475129,
+        "memory_pressure_some_usec": 0,
+        "observations": 41,
+        "oom_kills": 0,
+        "peak_charged_memory_bytes": 1945600
+      }
+    },
+    {
+      "admission": {
+        "abandoned": 0,
+        "admitted": 244,
+        "max_wait_usec": 0,
+        "peak_waiting": 0,
+        "rejected": 0,
+        "timed_out": 0,
+        "waiting": 0
+      },
+      "by_app": {
+        "gridcraft": 122,
+        "mailcraft": 122
+      },
+      "completed": 244,
+      "elapsed_seconds": 30.018,
+      "latency_ms": {
+        "gridcraft": {
+          "e2e": {
+            "max_ms": 232.439,
+            "n": 122,
+            "p50_ms": 124.992,
+            "p95_ms": 128.839,
+            "p99_ms": 231.062
+          },
+          "submit_to_job": {
+            "max_ms": 23.639,
+            "n": 122,
+            "p50_ms": 20.358,
+            "p95_ms": 20.756,
+            "p99_ms": 20.991
+          }
+        },
+        "mailcraft": {
+          "e2e": {
+            "max_ms": 130.155,
+            "n": 122,
+            "p50_ms": 124.614,
+            "p95_ms": 128.412,
+            "p99_ms": 128.804
+          },
+          "submit_to_job": {
+            "max_ms": 23.511,
+            "n": 122,
+            "p50_ms": 20.334,
+            "p95_ms": 20.718,
+            "p99_ms": 21.12
+          }
+        }
+      },
+      "process_peak_rss_kib": 5336,
+      "runner": [
+        "7.0.0-1020-azure",
+        "x86_64"
+      ],
+      "seconds": 30,
+      "state_after": {
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        },
+        "cancelled": 0,
+        "completed": 244,
+        "failed": 0,
+        "memory_mib": 512,
+        "slots": 8,
+        "timed_out": 0
+      },
+      "worker_groups": {
+        "cpu_pressure_some_usec": 11369,
+        "cpu_throttled_usec": 0,
+        "cpu_usec": 8310110,
+        "memory_pressure_some_usec": 0,
+        "observations": 244,
+        "oom_kills": 0,
+        "peak_charged_memory_bytes": 1970176
+      }
+    },
+    {
+      "admission": {
+        "abandoned": 0,
+        "admitted": 982,
+        "max_wait_usec": 0,
+        "peak_waiting": 0,
+        "rejected": 0,
+        "timed_out": 0,
+        "waiting": 0
+      },
+      "by_app": {
+        "gridcraft": 487,
+        "mailcraft": 495
+      },
+      "completed": 982,
+      "elapsed_seconds": 120.004,
+      "latency_ms": {
+        "gridcraft": {
+          "e2e": {
+            "max_ms": 232.008,
+            "n": 487,
+            "p50_ms": 125.006,
+            "p95_ms": 128.747,
+            "p99_ms": 228.716
+          },
+          "submit_to_job": {
+            "max_ms": 21.508,
+            "n": 487,
+            "p50_ms": 20.357,
+            "p95_ms": 20.707,
+            "p99_ms": 21.025
+          }
+        },
+        "mailcraft": {
+          "e2e": {
+            "max_ms": 129.576,
+            "n": 495,
+            "p50_ms": 124.739,
+            "p95_ms": 128.392,
+            "p99_ms": 128.92
+          },
+          "submit_to_job": {
+            "max_ms": 21.26,
+            "n": 495,
+            "p50_ms": 20.309,
+            "p95_ms": 20.587,
+            "p99_ms": 20.939
+          }
+        }
+      },
+      "process_peak_rss_kib": 5392,
+      "runner": [
+        "7.0.0-1020-azure",
+        "x86_64"
+      ],
+      "seconds": 120,
+      "state_after": {
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        },
+        "cancelled": 0,
+        "completed": 982,
+        "failed": 0,
+        "memory_mib": 512,
+        "slots": 8,
+        "timed_out": 0
+      },
+      "worker_groups": {
+        "cpu_pressure_some_usec": 40563,
+        "cpu_throttled_usec": 0,
+        "cpu_usec": 33228097,
+        "memory_pressure_some_usec": 0,
+        "observations": 982,
+        "oom_kills": 0,
+        "peak_charged_memory_bytes": 1986560
+      }
+    },
+    {
+      "admission": {
+        "abandoned": 0,
+        "admitted": 4914,
+        "max_wait_usec": 0,
+        "peak_waiting": 0,
+        "rejected": 0,
+        "timed_out": 0,
+        "waiting": 0
+      },
+      "by_app": {
+        "gridcraft": 2442,
+        "mailcraft": 2472
+      },
+      "completed": 4914,
+      "elapsed_seconds": 600.005,
+      "latency_ms": {
+        "gridcraft": {
+          "e2e": {
+            "max_ms": 233.449,
+            "n": 2442,
+            "p50_ms": 124.932,
+            "p95_ms": 128.636,
+            "p99_ms": 229.263
+          },
+          "submit_to_job": {
+            "max_ms": 22.658,
+            "n": 2442,
+            "p50_ms": 20.334,
+            "p95_ms": 20.678,
+            "p99_ms": 21.041
+          }
+        },
+        "mailcraft": {
+          "e2e": {
+            "max_ms": 130.355,
+            "n": 2472,
+            "p50_ms": 124.853,
+            "p95_ms": 128.455,
+            "p99_ms": 129.074
+          },
+          "submit_to_job": {
+            "max_ms": 22.186,
+            "n": 2472,
+            "p50_ms": 20.308,
+            "p95_ms": 20.59,
+            "p99_ms": 20.881
+          }
+        }
+      },
+      "process_peak_rss_kib": 5384,
+      "runner": [
+        "7.0.0-1020-azure",
+        "x86_64"
+      ],
+      "seconds": 600,
+      "state_after": {
+        "apps": {
+          "gridcraft": [
+            1,
+            200,
+            0
+          ],
+          "mailcraft": [
+            1,
+            200,
+            0
+          ]
+        },
+        "cancelled": 0,
+        "completed": 4914,
+        "failed": 0,
+        "memory_mib": 512,
+        "slots": 8,
+        "timed_out": 0
+      },
+      "worker_groups": {
+        "cpu_pressure_some_usec": 177849,
+        "cpu_throttled_usec": 0,
+        "cpu_usec": 165963106,
+        "memory_pressure_some_usec": 0,
+        "observations": 4914,
+        "oom_kills": 0,
+        "peak_charged_memory_bytes": 2248704
+      }
+    }
+  ],
+  "total_completed": 6181,
+  "workflow_runs": {
+    "ordinary": 49439384990,
+    "strict_pilots": 49439383087
+  },
+  "zip_sha256": "dfa784a10791dcdace590a2965116a7797f4834fd830b37afed09389f17a2c81"
+}

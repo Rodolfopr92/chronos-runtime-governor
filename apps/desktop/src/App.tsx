@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { chronosApi } from "./api";
+import SharedMonitor from "./SharedMonitor";
 import type { BenchmarkResult, GovernorSnapshot, HealthSnapshot, JobSnapshot, SystemSnapshot, WorkloadClass } from "./types";
 
 const bytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${(value / 1024 ** 2).toFixed(1)} MB`;
@@ -13,27 +15,100 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("Ready. Launch a workload to watch CHRONOS arbitrate the machine.");
 
-  const refresh = async () => {
-    const [nextGovernor, nextSystem, nextHealth] = await Promise.all([
-      chronosApi.governorSnapshot(),
-      chronosApi.systemSnapshot(),
-      chronosApi.healthSnapshot(),
-    ]);
-    setGovernor(nextGovernor);
-    setSystem(nextSystem);
-    setHealth(nextHealth);
-  };
+  const governorFlight = useRef<Promise<void> | null>(null);
+  const systemFlight = useRef<Promise<void> | null>(null);
+  const healthFlight = useRef<Promise<void> | null>(null);
+  const maintenance = useRef(false);
+  const [governorError, setGovernorError] = useState<string | null>(null);
+  const [systemError, setSystemError] = useState<string | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  const refreshGovernor = useCallback(() => {
+    if (governorFlight.current) return governorFlight.current;
+    const pending = chronosApi.governorSnapshot()
+      .then((snapshot) => { setGovernor(snapshot); setGovernorError(null); })
+      .catch((error: unknown) => { setGovernorError(String(error)); })
+      .finally(() => { governorFlight.current = null; });
+    governorFlight.current = pending;
+    return pending;
+  }, []);
+
+  const refreshSystem = useCallback(() => {
+    if (systemFlight.current) return systemFlight.current;
+    const pending = chronosApi.systemSnapshot()
+      .then((snapshot) => { setSystem(snapshot); setSystemError(null); })
+      .catch((error: unknown) => { setSystemError(String(error)); })
+      .finally(() => { systemFlight.current = null; });
+    systemFlight.current = pending;
+    return pending;
+  }, []);
+
+  const refreshHealth = useCallback(() => {
+    if (maintenance.current) return Promise.resolve();
+    if (healthFlight.current) return healthFlight.current;
+    const pending = chronosApi.healthSnapshot()
+      .then((snapshot) => { setHealth(snapshot); setHealthError(null); })
+      .catch((error: unknown) => { setHealthError(String(error)); })
+      .finally(() => { healthFlight.current = null; });
+    healthFlight.current = pending;
+    return pending;
+  }, []);
 
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 750);
-    return () => window.clearInterval(timer);
+    const tick = () => { void refreshGovernor(); void refreshSystem(); };
+    tick();
+    void refreshHealth();
+    const timer = window.setInterval(tick, 750);
+    const slowTimer = window.setInterval(() => void refreshHealth(), 30_000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(slowTimer);
+    };
+  }, [refreshGovernor, refreshSystem, refreshHealth]);
+
+  useEffect(() => {
+    if (chronosApi.runtime !== "native") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("chronos://shutdown-incomplete", () => {
+      setNotice("Shutdown is waiting for existing work. New work is closed; retry closing after it stops.");
+    }).then((cleanup) => {
+      if (disposed) cleanup();
+      else unlisten = cleanup;
+    }).catch((error: unknown) => {
+      if (!disposed) setNotice(String(error));
+    });
+    return () => { disposed = true; unlisten?.(); };
   }, []);
 
   const launch = async (className: WorkloadClass, label: string, durationMs: number, memoryHintMb: number, fail = false) => {
-    const id = await chronosApi.launch({ label, class: className, durationMs, memoryHintMb, fail });
-    setNotice(`${label} queued as ${id.slice(0, 8)}. The permit pool decides when it may run.`);
-    await refresh();
+    try {
+      const id = await chronosApi.launch({ label, class: className, durationMs, memoryHintMb, fail });
+      setNotice(`${label} queued as ${id.slice(0, 8)}. The permit pool decides when it may run.`);
+      void refreshGovernor();
+    } catch (error) {
+      setNotice(String(error));
+    }
+  };
+
+  const performMaintenance = async (label: string, action: () => Promise<void>) => {
+    if (maintenance.current) return;
+    maintenance.current = true;
+    setBusy(label);
+    try {
+      // Avoid racing an already outstanding diagnostic request.
+      await healthFlight.current;
+      await action();
+      setNotice(`${label} completed.`);
+    } catch (error) {
+      setNotice(String(error));
+    } finally {
+      maintenance.current = false;
+      setBusy(null);
+      void refreshGovernor();
+      void refreshSystem();
+      await refreshHealth();
+    }
   };
 
   const activeJobs = useMemo(() => governor?.jobs.filter((job) => job.state === "queued" || job.state === "running") ?? [], [governor]);
@@ -53,6 +128,8 @@ export default function App() {
         <strong>What this proves</strong>
         <span>Typed Rust authority, async concurrency, backpressure, cancellation, health diagnostics, observability, and a frontend that never owns the machine.</span>
       </section>
+
+      <SharedMonitor />
 
       <section className="pool-grid">
         <PoolCard title="HEAVY" subtitle="DuckDB · solvers · model inference · benchmarks" pool={governor?.heavy} accent="gold" />
@@ -77,7 +154,10 @@ export default function App() {
             void launch("ingest", "Ingest burst 2", 3600, 300);
             void launch("ingest", "Ingest burst 3", 2200, 260);
           }}>RUN CONTENTION DEMO</button>
-          <p className="notice">{notice}</p>
+          <p className="notice" role="status">{notice}</p>
+          {governorError && <p role="alert">Job telemetry unavailable: {governorError}</p>}
+          {systemError && <p role="alert">System telemetry unavailable: {systemError}</p>}
+          {system && <small>System sampled: {new Date(system.sampledAt).toLocaleTimeString()}</small>}
         </div>
 
         <div className="panel architecture-card">
@@ -91,19 +171,19 @@ export default function App() {
             ].map(([title, copy], index) => <div className="flow-step" key={title}><b>{title}</b><span>{copy}</span>{index < 3 && <i>→</i>}</div>)}
           </div>
           <div className="rule-list">
-            <span>HEAVY capacity = 1</span><span>INGEST capacity = 2</span><span>Timeouts are policy</span><span>Cancellation releases permits</span>
+            <span>HEAVY capacity = 1</span><span>INGEST capacity = 2</span><span>Timeouts are policy</span><span>Cancellation requests stop; permits follow execution</span>
           </div>
         </div>
       </section>
 
       <section className="panel jobs-panel">
         <SectionTitle index="03" title="Live job ledger" copy={`${activeJobs.length} active · ${governor?.totalCompleted ?? 0} completed · ${governor?.totalFailed ?? 0} failed`} />
-        <JobTable jobs={governor?.jobs ?? []} onCancel={async (job) => { await chronosApi.cancel(job.id); setNotice(`${job.label} cancelled. Permit reclamation is automatic.`); await refresh(); }} />
+        <JobTable jobs={governor?.jobs ?? []} onCancel={async (job) => { try { await chronosApi.cancel(job.id); setNotice(`${job.label}: cancellation requested. Capacity returns when work stops.`); } catch (error) { setNotice(String(error)); } void refreshGovernor(); }} />
       </section>
 
       <section className="diagnostics-grid">
         <div className="panel">
-          <SectionTitle index="04" title="Nest health" copy="Read-only polling is separate from persisted snapshots." />
+          <SectionTitle index="04" title="Nest health" copy="Storage diagnostics refresh every 30 seconds; recording is explicit." />
           {health && <>
             <DiagnosticRow label="Database" value={health.database.storageLabel} />
             <DiagnosticRow label="Integrity" value={health.database.integrityOk ? "OK" : health.database.integrityMessage} good={health.database.integrityOk} />
@@ -111,10 +191,12 @@ export default function App() {
             <DiagnosticRow label="Rows / tables" value={`${health.database.totalRows.toLocaleString()} / ${health.database.tableCount}`} />
             <DiagnosticRow label="Vault" value={`${health.vault.parquetFileCount} files · ${bytes(health.vault.totalParquetBytes)}`} />
           </>}
+          {health && <small>Last checked: {new Date(health.capturedAt).toLocaleTimeString()}</small>}
+          {healthError && <p role="alert">Diagnostics unavailable: {healthError}</p>}
           <div className="maintenance-actions">
-            <button onClick={async () => { setBusy("record"); setHealth(await chronosApi.healthSnapshot(true)); setBusy(null); }}>RECORD SNAPSHOT</button>
-            <button onClick={async () => { setBusy("checkpoint"); await chronosApi.checkpoint(); setBusy(null); await refresh(); }}>WAL CHECKPOINT</button>
-            <button onClick={async () => { setBusy("optimize"); await chronosApi.optimize(); setBusy(null); await refresh(); }}>OPTIMIZE</button>
+            <button disabled={busy !== null} onClick={() => void performMaintenance("record", async () => { setHealth(await chronosApi.healthSnapshot(true)); })}>RECORD SNAPSHOT</button>
+            <button disabled={busy !== null} onClick={() => void performMaintenance("checkpoint", () => chronosApi.checkpoint())}>WAL CHECKPOINT</button>
+            <button disabled={busy !== null} onClick={() => void performMaintenance("optimize", () => chronosApi.optimize())}>OPTIMIZE</button>
           </div>
           {busy && <small className="busy">{busy.toUpperCase()} IN PROGRESS</small>}
         </div>
@@ -125,7 +207,7 @@ export default function App() {
             <MetricCard label="PROCESS RSS" value={system ? bytes(system.processRamBytes) : "—"} detail="Sampled outside command polling" />
             <MetricCard label="HEAVY AVAILABILITY" value={governor ? `${governor.heavy.available}/${governor.heavy.capacity}` : "—"} detail="Real semaphore state" />
           </div>
-          <button className="benchmark" onClick={async () => { setBusy("benchmark"); setBenchmark(await chronosApi.benchmark(50)); setBusy(null); await refresh(); }}>RUN 50× SQLITE BENCHMARK</button>
+          <button className="benchmark" disabled={busy !== null} onClick={() => void performMaintenance("benchmark", async () => { setBenchmark(await chronosApi.benchmark(50)); })}>RUN 50× SQLITE BENCHMARK</button>
           {benchmark && <div className="benchmark-result"><b>{benchmark.meanElapsedUs} µs mean</b><span>{benchmark.minElapsedUs}–{benchmark.maxElapsedUs} µs range · {benchmark.totalElapsedMs} ms total</span></div>}
         </div>
       </section>
@@ -159,10 +241,12 @@ function ActionButton({ title, copy, onClick, danger = false }: { title: string;
 }
 
 function JobTable({ jobs, onCancel }: { jobs: JobSnapshot[]; onCancel: (job: JobSnapshot) => void }) {
-  if (!jobs.length) return <div className="empty">No workloads yet. The ledger will retain the last 100 jobs.</div>;
+  const active = jobs.filter((job) => job.state === "queued" || job.state === "running");
+  const terminal = jobs.filter((job) => job.state !== "queued" && job.state !== "running");
+  if (!jobs.length) return <div className="empty">No workloads yet. The ledger retains active jobs and up to 100 terminal jobs.</div>;
   return <div className="job-table">
     <div className="job-head"><span>WORKLOAD</span><span>CLASS</span><span>STATE</span><span>WAIT</span><span>RUN</span><span>ACTION</span></div>
-    {jobs.slice(0, 12).map((job) => <div className="job-row" key={job.id}>
+    {[...active, ...terminal.slice(0, Math.max(0, 12 - active.length))].map((job) => <div className="job-row" key={job.id}>
       <span><b>{job.label}</b><small>{job.id.slice(0, 8)} · {job.memoryHintMb} MB hint</small></span>
       <span>{job.class.toUpperCase()}</span>
       <span><i className={`state-dot ${job.state}`} />{job.state.replace("_", " ").toUpperCase()}</span>

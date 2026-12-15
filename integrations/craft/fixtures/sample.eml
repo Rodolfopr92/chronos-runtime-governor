@@ -1,0 +1,17 @@
+From: sender@example.org
+To: recipient@example.org
+Subject: Synthetic integration fixture
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=astra-test
+
+--astra-test
+Content-Type: text/plain
+
+Synthetic mail.
+--astra-test
+Content-Type: text/csv
+Content-Disposition: attachment; filename=sample.csv
+Content-Transfer-Encoding: base64
+
+YSxiCjEsMgo=
+--astra-test--

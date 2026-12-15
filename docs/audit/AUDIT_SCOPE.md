@@ -1,0 +1,17 @@
+# Independent correctness audit scope
+Baseline: `9fb8b7ba9a7209df98fa2dccaeb3f3fc75d1f056`, all ten hosted gates accepted for the completed heterogeneous increment. [Baseline evidence](https://github.com/RodolfoPR92/chronos-runtime-governor/blob/9737fe1f1017f0705303dcac7cf4061cc878918b/docs/verification/NATIVE_INCREMENT_FINAL_9FB8B7B.md). The external source review at 8029175 is hypothesis input, not evidence about this draft. No feature, main, deployment, or isolation changes.
+
+Review each named risk using four lenses: contract and ownership map, ordinary reproducer or justified blocker, adjacent behavior and regression, and exact-revision attribution. Use a negative control (baseline failing or test mutant killed) where feasible. Independent peer work was AI-assisted and coordinated, not a human security audit. Track review at the function/path level; unlisted functions and line coverage are not claimed.
+
+| Surface | Source and responsibility | Depth of inspection; omissions |
+|---|---|---|
+| Runtime core | `governor.rs`: start/register/terminal/shutdown; public result handles, Tokio jobs | Registration and shutdown contracts, relevant tests. Not every task body or panic interleaving. |
+| Admission | `workspace.rs`: hold, ticket, reserve, fair promotion, submit, Drop | Reviewed cancellation and accounting boundary, FIFO and capacity regressions; not an exhaustive schedule proof. |
+| Linux | Craft `cgroup.rs`, `isolated.rs`, `profiles.rs`: quota conversion, setup, accounting, cleanup, operation-specific reservations | Focused range arithmetic and resource ownership. Syscall/namespace policy and every launch failure not independently covered here. |
+| Authority | Craft `service.rs` bind/serve/drain/session/peer ownership; service binary | Singleton lifetime and session cap reviewed, ordinary blocking-runtime test. Rust API mutable-binding migration documented; same-UID trust model unchanged. |
+| Client | `chronos-client/src/linux.rs`: request/CAPS, bounded line, upload, acceptance, background, cancel, terminal parser | Inspected receive and no-replay paths; existing real CLI and defensive unit tests complement source observation; not exhaustive framing/transport exploration. |
+| Storage/telemetry | `health.rs` initialize, open, snapshot/cache/update; `sampler.rs` worker lifetime and missing process samples | Actual Rust concurrent storage reproducers; durable publication, SQLite rollback, missing sample semantics reviewed. All platform filesystem modes not covered. |
+| Frontend/browser | `api.ts`, `SharedMonitor.tsx`, static `demo/index.html` | Deadline and freshness tested under fake clock and delayed callbacks; live GUI, a11y and other view state not independently exhaustively audited. |
+| Verification | ten workflow YAMLs, selected recovery/deadline/terminal tests and artifact metadata | Workflow/read dependency map, syntax checks, targeted mutation tool equivalent. Not full harness source, custom output trust, or all run-to-run distributions. |
+
+Dependencies worth following across boundaries: Tokio/tokio-util for cancellation and blocking teardown; rusqlite/bundled SQLite and tempfile for transactions/publication; rustix/Bubblewrap/systemd/cgroup v2 for host enforcement; Tauri IPC/WebView/React for UI; pinned Craft CSV/MIME libraries and separate ZIP/XML Office integration for parsing. Application-neutral core does not consume Craft/Office parsers. SDK scopes authentication and discovery to service; trusted operations execute only via host-owned policies.

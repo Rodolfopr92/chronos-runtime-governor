@@ -1,0 +1,23 @@
+# Example user service. Install binaries and launcher in the trusted path first.
+[Unit]
+Description=Chronos local Craft execution authority
+
+[Service]
+Type=exec
+RuntimeDirectory=chronos-craft
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+UMask=0077
+Delegate=cpu memory pids
+MemoryMax=640M
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=96
+KillMode=mixed
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=2s
+ExecStart=/bin/bash %h/.local/libexec/chronos/launch-supervised.sh %h/.local/libexec/chronos/chronos-craft-service %h/.local/libexec/chronos/chronos-craft-worker gridcraft:csv mailcraft:mail chronos-monitor:monitor
+
+[Install]
+WantedBy=default.target

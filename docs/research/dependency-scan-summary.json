@@ -1,0 +1,491 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "2582be950ed62a62da9264cb58723842b0152beb",
+  "lock_blob": {
+    "rust_root_candidate": "cbf009a42d5d89644685ab792453a2220d27d51b",
+    "npm_candidate": "6f255e477d5d3e9d0a7066dd1d72d0b16a7e1c69"
+  },
+  "scan_date": "2026-12-15",
+  "tools": {
+    "cargo_audit": "0.23.0",
+    "cargo_deny": "0.22.3",
+    "cargo_deny_archive_sha256": "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
+    "rustsec_db_commit": "e38d1f9528843c0beafa140dfd9f646e74728dec",
+    "rustsec_db_count": 1650,
+    "npm": "11.21.3",
+    "node": "24.24.0",
+    "rust": "1.100.1"
+  },
+  "rust": {
+    "root_baseline": {
+      "vulnerabilities": [
+        {
+          "id": "RUSTSEC-2026-0594",
+          "package": "cookie",
+          "version": "0.18.1",
+          "fixed": [
+            ">=0.18.3"
+          ]
+        },
+        {
+          "id": "RUSTSEC-2026-0459",
+          "package": "libsqlite3-sys",
+          "version": "0.30.1",
+          "fixed": [
+            ">=0.39.0"
+          ]
+        },
+        {
+          "id": "RUSTSEC-2026-0659",
+          "package": "serde_json",
+          "version": "1.0.151",
+          "fixed": [
+            ">=1.0.156"
+          ]
+        },
+        {
+          "id": "RUSTSEC-2026-0650",
+          "package": "serde_json",
+          "version": "1.0.151",
+          "fixed": [
+            ">=1.0.157"
+          ]
+        },
+        {
+          "id": "RUSTSEC-2026-0649",
+          "package": "serde_json",
+          "version": "1.0.151",
+          "fixed": [
+            ">=1.0.157"
+          ]
+        },
+        {
+          "id": "RUSTSEC-2026-0592",
+          "package": "url",
+          "version": "2.5.8",
+          "fixed": [
+            ">=2.5.9"
+          ]
+        }
+      ],
+      "warnings": [
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2026-0543",
+          "package": "chrono",
+          "version": "0.4.45"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2024-0370",
+          "package": "proc-macro-error",
+          "version": "1.0.4"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0081",
+          "package": "unic-char-property",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0075",
+          "package": "unic-char-range",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0080",
+          "package": "unic-common",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0100",
+          "package": "unic-ucd-ident",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0098",
+          "package": "unic-ucd-version",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2024-0429",
+          "package": "glib",
+          "version": "0.18.5"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2026-0486",
+          "package": "rustix",
+          "version": "1.1.4"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2026-0386",
+          "package": "tokio",
+          "version": "1.53.1"
+        },
+        {
+          "kind": "yanked",
+          "id": null,
+          "package": "pin-project-lite",
+          "version": "0.2.17"
+        },
+        {
+          "kind": "yanked",
+          "id": null,
+          "package": "serde",
+          "version": "1.0.229"
+        },
+        {
+          "kind": "yanked",
+          "id": null,
+          "package": "serde_core",
+          "version": "1.0.229"
+        },
+        {
+          "kind": "yanked",
+          "id": null,
+          "package": "serde_derive",
+          "version": "1.0.229"
+        }
+      ]
+    },
+    "craft_unchanged": {
+      "vulnerabilities": [
+        {
+          "id": "RUSTSEC-2026-0459",
+          "package": "libsqlite3-sys",
+          "version": "0.30.1",
+          "fixed": [
+            ">=0.39.0"
+          ]
+        }
+      ],
+      "warnings": [
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2026-0543",
+          "package": "chrono",
+          "version": "0.4.46"
+        }
+      ]
+    },
+    "root_candidate": {
+      "vulnerabilities": [
+        {
+          "id": "RUSTSEC-2026-0459",
+          "package": "libsqlite3-sys",
+          "version": "0.30.1",
+          "fixed": [
+            ">=0.39.0"
+          ]
+        }
+      ],
+      "warnings": [
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2026-0543",
+          "package": "chrono",
+          "version": "0.4.45"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2024-0370",
+          "package": "proc-macro-error",
+          "version": "1.0.4"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0081",
+          "package": "unic-char-property",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0075",
+          "package": "unic-char-range",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0080",
+          "package": "unic-common",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0100",
+          "package": "unic-ucd-ident",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unmaintained",
+          "id": "RUSTSEC-2025-0098",
+          "package": "unic-ucd-version",
+          "version": "0.9.0"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2024-0429",
+          "package": "glib",
+          "version": "0.18.5"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2026-0486",
+          "package": "rustix",
+          "version": "1.1.4"
+        },
+        {
+          "kind": "unsound",
+          "id": "RUSTSEC-2026-0386",
+          "package": "tokio",
+          "version": "1.53.1"
+        }
+      ]
+    },
+    "deny": {
+      "target": "x86_64-unknown-linux-gnu",
+      "root": {
+        "sources": "PASS",
+        "advisories": "FAIL",
+        "blocking": [
+          "RUSTSEC-2026-0459",
+          "RUSTSEC-2026-0486",
+          "RUSTSEC-2026-0386",
+          "RUSTSEC-2026-0543"
+        ]
+      },
+      "craft": {
+        "sources": "PASS",
+        "advisories": "FAIL",
+        "blocking": [
+          "RUSTSEC-2026-0459"
+        ]
+      }
+    }
+  },
+  "npm": {
+    "baseline": {
+      "entry_counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 1,
+        "high": 3,
+        "critical": 2,
+        "total": 6
+      },
+      "entries": [
+        {
+          "package": "@vitest/mocker",
+          "severity": "moderate",
+          "advisories": [
+            {
+              "id": "GHSA-82fw-gwwq-j7x9",
+              "severity": "moderate",
+              "range": ">=2.1.0 <4.1.11"
+            },
+            {
+              "id": "GHSA-qxg6-89mg-rqv8",
+              "severity": "moderate",
+              "range": ">=2.1.0-beta.7 <4.1.12"
+            }
+          ]
+        },
+        {
+          "package": "nanoid",
+          "severity": "high",
+          "advisories": [
+            {
+              "id": "GHSA-2v37-7h3g-55p8",
+              "severity": "high",
+              "range": "<3.3.18"
+            }
+          ]
+        },
+        {
+          "package": "source-map-js",
+          "severity": "high",
+          "advisories": [
+            {
+              "id": "GHSA-68fv-2mgg-jv7q",
+              "severity": "high",
+              "range": ">=1.0.0 <1.2.2"
+            }
+          ]
+        },
+        {
+          "package": "tinypool",
+          "severity": "critical",
+          "advisories": [
+            {
+              "id": "GHSA-5gmw-xhrv-c9v3",
+              "severity": "critical",
+              "range": "<=2.1.0"
+            },
+            {
+              "id": "GHSA-85c8-ppgw-ccpr",
+              "severity": "critical",
+              "range": "<2.1.2"
+            }
+          ]
+        },
+        {
+          "package": "vite",
+          "severity": "high",
+          "advisories": [
+            {
+              "id": "GHSA-698v-4r3x-3vcv",
+              "severity": "moderate",
+              "range": "<=6.4.3"
+            },
+            {
+              "id": "GHSA-r825-w8mm-5pxw",
+              "severity": "moderate",
+              "range": "<=6.4.3"
+            },
+            {
+              "id": "GHSA-587h-7wmj-h5pm",
+              "severity": "high",
+              "range": "<=6.4.3"
+            },
+            {
+              "id": "GHSA-9jrq-w75r-8gcw",
+              "severity": "low",
+              "range": "<=6.4.3"
+            },
+            {
+              "id": "GHSA-rq7h-c2jc-7f22",
+              "severity": "moderate",
+              "range": "<=6.4.3"
+            }
+          ]
+        },
+        {
+          "package": "vitest",
+          "severity": "critical",
+          "advisories": [
+            {
+              "via": "@vitest/mocker"
+            },
+            {
+              "id": "GHSA-82fw-gwwq-j7x9",
+              "severity": "moderate",
+              "range": ">=2.1.0 <4.1.11"
+            },
+            {
+              "via": "tinypool"
+            }
+          ]
+        }
+      ]
+    },
+    "baseline_omit_dev": {
+      "entry_counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "entries": []
+    },
+    "candidate": {
+      "entry_counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 1,
+        "high": 0,
+        "critical": 2,
+        "total": 3
+      },
+      "entries": [
+        {
+          "package": "@vitest/mocker",
+          "severity": "moderate",
+          "advisories": [
+            {
+              "id": "GHSA-82fw-gwwq-j7x9",
+              "severity": "moderate",
+              "range": ">=2.1.0 <4.1.11"
+            },
+            {
+              "id": "GHSA-qxg6-89mg-rqv8",
+              "severity": "moderate",
+              "range": ">=2.1.0-beta.7 <4.1.12"
+            }
+          ]
+        },
+        {
+          "package": "tinypool",
+          "severity": "critical",
+          "advisories": [
+            {
+              "id": "GHSA-5gmw-xhrv-c9v3",
+              "severity": "critical",
+              "range": "<=2.1.0"
+            },
+            {
+              "id": "GHSA-85c8-ppgw-ccpr",
+              "severity": "critical",
+              "range": "<2.1.2"
+            }
+          ]
+        },
+        {
+          "package": "vitest",
+          "severity": "critical",
+          "advisories": [
+            {
+              "via": "@vitest/mocker"
+            },
+            {
+              "id": "GHSA-82fw-gwwq-j7x9",
+              "severity": "moderate",
+              "range": ">=2.1.0 <4.1.11"
+            },
+            {
+              "via": "tinypool"
+            }
+          ]
+        }
+      ]
+    },
+    "candidate_omit_dev": {
+      "entry_counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "entries": []
+    }
+  },
+  "followup_root_scan": {
+    "cargo_audit": "0.23.0",
+    "same_db": "e38d1f9528843c0beafa140dfd9f646e74728dec",
+    "root_lock_sha256": "1d84231a8d1499fe4ba9119bb59edf2b19285eefb0e71ebdcfebebaed7224863",
+    "changed": {
+      "rustix": "1.1.6",
+      "tokio": "1.53.3"
+    },
+    "vulnerabilities": [
+      "RUSTSEC-2026-0459"
+    ],
+    "unsound": [
+      "RUSTSEC-2024-0429"
+    ],
+    "unmaintained_count": 7,
+    "yanked_count": 4,
+    "cargo_deny_linux_sources": "PASS",
+    "cargo_deny_linux_advisories": "REJECTED: retained findings"
+  }
+}

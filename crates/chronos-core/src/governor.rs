@@ -1,12 +1,14 @@
 use crate::config::{GovernorConfig, PoolPolicy};
 use crate::error::{ChronosError, ChronosResult};
+use crate::workspace::{Admission, WorkspaceLimits};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::sync::{broadcast, watch, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -113,6 +115,40 @@ pub struct TrackedOutput<T> {
     pub output: T,
 }
 
+/// An owned job. Dropping this handle detaches the observer, not the work.
+/// Cancellation is cooperative: the task must stop and return Cancelled.
+/// Use Governor::submit_blocking for blocking work; do not detach child work.
+pub struct CooperativeJob<T> {
+    id: Uuid,
+    token: CancellationToken,
+    join: JoinHandle<ChronosResult<T>>,
+}
+
+impl<T> CooperativeJob<T> {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn cancel(&self) {
+        self.token.cancel();
+    }
+
+    /// A cancellation-only handle; it does not own the execution or its permit.
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.token.clone()
+    }
+
+    pub async fn wait(self) -> ChronosResult<TrackedOutput<T>> {
+        let output = self.join.await.map_err(|_| {
+            ChronosError::WorkloadFailed("job execution panicked or stopped".into())
+        })??;
+        Ok(TrackedOutput {
+            job_id: self.id,
+            output,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 struct Counters {
     sequence: u64,
@@ -122,44 +158,158 @@ struct Counters {
     timed_out: u64,
 }
 
+#[derive(Default)]
+struct Ledger {
+    jobs: HashMap<Uuid, JobSnapshot>,
+    order: VecDeque<Uuid>,
+    cancellations: HashMap<Uuid, CancellationToken>,
+    counters: Counters,
+    closing: bool,
+    outstanding: usize,
+}
+
+/// Ensures a dropped observer future or unwinding task cannot strand an active job.
+/// Normal completion is idempotent: finish ignores already-terminal jobs.
+struct JobGuard {
+    governor: Governor,
+    id: Uuid,
+    queued: Instant,
+}
+
+impl JobGuard {
+    fn finish_dropped(&self) {
+        let (state, message) = if std::thread::panicking() {
+            (JobState::Failed, "job unwound")
+        } else {
+            (JobState::Cancelled, "job execution dropped")
+        };
+        self.governor
+            .finish(self.id, state, None, Some(message.into()), None);
+    }
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        self.finish_dropped();
+        let mut ledger = self.governor.ledger();
+        ledger.outstanding -= 1;
+        self.governor.outstanding.send_replace(ledger.outstanding);
+    }
+}
+
+// Drop first finalizes ledger, then releases the class permit, then the guard
+// decrements the drain count. The actual blocking worker owns this value.
+struct RunningPermit {
+    _permit: OwnedSemaphorePermit,
+    guard: JobGuard,
+    wait_ms: u64,
+    started: Instant,
+}
+
+impl Drop for RunningPermit {
+    fn drop(&mut self) {
+        self.guard.finish_dropped();
+    }
+}
+
 #[derive(Clone)]
 pub struct Governor {
     config: Arc<GovernorConfig>,
     heavy: Arc<Semaphore>,
     ingest: Arc<Semaphore>,
-    jobs: Arc<RwLock<HashMap<Uuid, JobSnapshot>>>,
-    order: Arc<RwLock<VecDeque<Uuid>>>,
-    cancellations: Arc<RwLock<HashMap<Uuid, CancellationToken>>>,
-    counters: Arc<RwLock<Counters>>,
+    ledger: Arc<Mutex<Ledger>>,
+    workspace: Arc<Mutex<Weak<Admission>>>,
     events: broadcast::Sender<GovernorEvent>,
+    outstanding: Arc<watch::Sender<usize>>,
 }
 
 impl Governor {
     pub fn new(config: GovernorConfig) -> Self {
-        assert!(config.heavy.capacity > 0, "heavy capacity must be positive");
-        assert!(
-            config.ingest.capacity > 0,
-            "ingest capacity must be positive"
-        );
+        Self::try_new(config).expect("valid governor configuration")
+    }
+
+    /// Use this constructor for externally supplied configuration.
+    pub fn try_new(config: GovernorConfig) -> ChronosResult<Self> {
+        if [config.heavy.capacity, config.ingest.capacity]
+            .iter()
+            .any(|&capacity| capacity == 0 || capacity > Semaphore::MAX_PERMITS)
+        {
+            return Err(ChronosError::WorkloadFailed(
+                "invalid governor pool capacity".into(),
+            ));
+        }
+        // Bound configurable retained metadata as well as live execution.
+        if config.retained_jobs > 10_000 {
+            return Err(ChronosError::WorkloadFailed(
+                "governor history limit exceeds 10000".into(),
+            ));
+        }
         let (events, _) = broadcast::channel(256);
-        Self {
+        let (outstanding, _) = watch::channel(0);
+        Ok(Self {
             heavy: Arc::new(Semaphore::new(config.heavy.capacity)),
             ingest: Arc::new(Semaphore::new(config.ingest.capacity)),
             config: Arc::new(config),
-            jobs: Arc::new(RwLock::new(HashMap::new())),
-            order: Arc::new(RwLock::new(VecDeque::new())),
-            cancellations: Arc::new(RwLock::new(HashMap::new())),
-            counters: Arc::new(RwLock::new(Counters::default())),
+            ledger: Arc::new(Mutex::new(Ledger::default())),
+            workspace: Arc::new(Mutex::new(Weak::new())),
             events,
-        }
+            outstanding: Arc::new(outstanding),
+        })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<GovernorEvent> {
         self.events.subscribe()
     }
 
+    /// Compatibility entry point: a rejected request gets a terminal failed
+    /// ledger entry rather than a running task. New callers should use the
+    /// fallible variant to receive admission errors directly.
     pub async fn spawn_simulated(&self, request: WorkloadRequest) -> Uuid {
-        let job_id = self.register(&request).await;
+        let class = request.class;
+        let memory_hint_mb = request.memory_hint_mb;
+        match self.try_spawn_simulated(request) {
+            Ok(id) => id,
+            Err(error) => {
+                let id = Uuid::new_v4();
+                let now = Utc::now();
+                let job = JobSnapshot {
+                    id,
+                    label: "rejected demo workload".into(),
+                    class,
+                    state: JobState::Failed,
+                    memory_hint_mb,
+                    queued_at: now,
+                    started_at: None,
+                    finished_at: Some(now),
+                    wait_ms: Some(0),
+                    run_ms: None,
+                    error: Some(error.to_string()),
+                };
+                let mut ledger = self.ledger();
+                ledger.jobs.insert(id, job.clone());
+                ledger.order.push_back(id);
+                ledger.counters.failed += 1;
+                self.emit(&mut ledger, job);
+                self.prune_history(&mut ledger);
+                id
+            }
+        }
+    }
+
+    pub fn try_spawn_simulated(&self, request: WorkloadRequest) -> ChronosResult<Uuid> {
+        if request.label.len() > 256 || request.duration_ms > 60_000 {
+            return Err(ChronosError::WorkloadFailed(
+                "demo request exceeds label or duration limit".into(),
+            ));
+        }
+        tokio::runtime::Handle::try_current()
+            .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
+        let guard = self.try_register_with(Uuid::new_v4(), &request, CancellationToken::new())?;
+        Ok(self.start_simulated(request, guard))
+    }
+
+    fn start_simulated(&self, request: WorkloadRequest, guard: JobGuard) -> Uuid {
+        let job_id = guard.id;
         let governor = self.clone();
         tokio::spawn(async move {
             let duration = Duration::from_millis(request.duration_ms);
@@ -174,7 +324,7 @@ impl Governor {
                     Ok(())
                 }
             };
-            let _ = governor.run_registered(job_id, request, task).await;
+            let _ = governor.run_registered(guard, request, task).await;
         });
         job_id
     }
@@ -188,16 +338,154 @@ impl Governor {
         T: Send,
         F: Future<Output = ChronosResult<T>> + Send,
     {
-        let job_id = self.register(&request).await;
-        let output = self.run_registered(job_id, request, task).await?;
+        let guard = self.try_register_with(Uuid::new_v4(), &request, CancellationToken::new())?;
+        let job_id = guard.id;
+        let output = self.run_registered(guard, request, task).await?;
         Ok(TrackedOutput { job_id, output })
+    }
+
+    /// Submit an owned, cancellation-aware job from a Tokio runtime.
+    /// The task receives a token and must return only after all its work has stopped.
+    /// Unlike run_guarded, cancelling does not drop the task's future or release
+    /// its permit early. Use submit_blocking for blocking operations; this API
+    /// cannot supervise detached child tasks. A successful return remains
+    /// success even if cancellation was requested concurrently with completion.
+    pub fn submit_cooperative<T, F, Fut>(
+        &self,
+        request: WorkloadRequest,
+        task: F,
+    ) -> ChronosResult<CooperativeJob<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(CancellationToken) -> Fut + Send + 'static,
+        Fut: Future<Output = ChronosResult<T>> + Send + 'static,
+    {
+        let runtime = tokio::runtime::Handle::try_current()
+            .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
+        let id = Uuid::new_v4();
+        let token = CancellationToken::new();
+        let guard = self.try_register_with(id, &request, token.clone())?;
+        let governor = self.clone();
+        let join = runtime.spawn(async move {
+            let (running, token) = governor.acquire(guard, &request).await?;
+            let result = if token.is_cancelled() {
+                Err(ChronosError::Cancelled)
+            } else {
+                task(token).await
+            };
+            governor.complete(&running, &result);
+            drop(running);
+            result
+        });
+        Ok(CooperativeJob { id, token, join })
+    }
+
+    /// Own both the ledger lifetime and the class permit inside the actual
+    /// blocking closure. Dropping its async join observer cannot release them.
+    pub fn submit_blocking<T, F>(
+        &self,
+        request: WorkloadRequest,
+        task: F,
+    ) -> ChronosResult<CooperativeJob<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(CancellationToken) -> ChronosResult<T> + Send + 'static,
+    {
+        let runtime = tokio::runtime::Handle::try_current()
+            .map_err(|_| ChronosError::WorkloadFailed("Tokio runtime required".into()))?;
+        let id = Uuid::new_v4();
+        let token = CancellationToken::new();
+        let guard = self.try_register_with(id, &request, token.clone())?;
+        let governor = self.clone();
+        let join = runtime.spawn(async move {
+            let (running, token) = governor.acquire(guard, &request).await?;
+            tokio::task::spawn_blocking(move || {
+                let result = if token.is_cancelled() {
+                    Err(ChronosError::Cancelled)
+                } else {
+                    task(token)
+                };
+                governor.complete(&running, &result);
+                drop(running);
+                result
+            })
+            .await
+            .map_err(|_| {
+                ChronosError::WorkloadFailed("blocking worker panicked or stopped".into())
+            })?
+        });
+        Ok(CooperativeJob { id, token, join })
+    }
+
+    /// Permanently close this Governor to new work and request cancellation
+    /// of all registered jobs. Running blocking work must exit cooperatively.
+    pub fn begin_shutdown(&self) {
+        let tokens = {
+            let mut ledger = self.ledger();
+            ledger.closing = true;
+            ledger.cancellations.values().cloned().collect::<Vec<_>>()
+        };
+        if let Some(admission) = self
+            .workspace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .upgrade()
+        {
+            admission.close();
+        }
+        for token in tokens {
+            token.cancel();
+        }
+    }
+
+    /// Wait for actual execution owners and class permits to be released.
+    /// False means the deadline elapsed; admission remains closed.
+    pub async fn shutdown(&self, timeout: Duration) -> bool {
+        self.begin_shutdown();
+        let mut outstanding = self.outstanding.subscribe();
+        tokio::time::timeout(timeout, async {
+            loop {
+                if *outstanding.borrow_and_update() == 0 {
+                    break;
+                }
+                if outstanding.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    pub(crate) fn workspace_admission(
+        &self,
+        limits: WorkspaceLimits,
+    ) -> ChronosResult<Arc<Admission>> {
+        let mut current = self.workspace.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(admission) = current.upgrade() {
+            if admission.limits != limits {
+                return Err(ChronosError::WorkloadFailed(
+                    "workspace already has different admission limits".into(),
+                ));
+            }
+            return Ok(admission);
+        }
+        let admission = Arc::new(Admission::new(limits)?);
+        if self.ledger().closing {
+            admission.close();
+        }
+        *current = Arc::downgrade(&admission);
+        Ok(admission)
+    }
+
+    fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.ledger.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub async fn cancel(&self, job_id: Uuid) -> ChronosResult<()> {
         let token = self
+            .ledger()
             .cancellations
-            .read()
-            .await
             .get(&job_id)
             .cloned()
             .ok_or_else(|| ChronosError::UnknownJob(job_id.to_string()))?;
@@ -206,17 +494,14 @@ impl Governor {
     }
 
     pub async fn snapshot(&self) -> GovernorSnapshot {
-        let order = self.order.read().await;
-        let jobs_map = self.jobs.read().await;
-        let jobs: Vec<JobSnapshot> = order
+        let ledger = self.ledger();
+        let jobs: Vec<JobSnapshot> = ledger
+            .order
             .iter()
-            .filter_map(|id| jobs_map.get(id).cloned())
+            .filter_map(|id| ledger.jobs.get(id).cloned())
             .rev()
             .collect();
-        drop(jobs_map);
-        drop(order);
-
-        let counters = self.counters.read().await;
+        let counters = &ledger.counters;
         GovernorSnapshot {
             captured_at: Utc::now(),
             heavy: self.pool_snapshot(WorkloadClass::Heavy, &jobs),
@@ -229,8 +514,39 @@ impl Governor {
         }
     }
 
-    async fn register(&self, request: &WorkloadRequest) -> Uuid {
-        let job_id = Uuid::new_v4();
+    fn try_register_with(
+        &self,
+        job_id: Uuid,
+        request: &WorkloadRequest,
+        token: CancellationToken,
+    ) -> ChronosResult<JobGuard> {
+        if request.label.len() > 256 {
+            return Err(ChronosError::WorkloadFailed(
+                "workload label exceeds 256 bytes".into(),
+            ));
+        }
+        let mut ledger = self.ledger();
+        if ledger.closing {
+            return Err(ChronosError::WorkloadFailed(
+                "governor is shutting down".into(),
+            ));
+        }
+        // Bound actual execution owners, not just visible ledger records.
+        if ledger.outstanding >= 256 {
+            return Err(ChronosError::WorkloadFailed(
+                "governor active job limit reached".into(),
+            ));
+        }
+        Ok(self.insert_job(&mut ledger, job_id, request, token))
+    }
+
+    fn insert_job(
+        &self,
+        ledger: &mut Ledger,
+        job_id: Uuid,
+        request: &WorkloadRequest,
+        token: CancellationToken,
+    ) -> JobGuard {
         let job = JobSnapshot {
             id: job_id,
             label: request.label.clone(),
@@ -244,37 +560,43 @@ impl Governor {
             run_ms: None,
             error: None,
         };
-        self.jobs.write().await.insert(job_id, job.clone());
-        self.cancellations
-            .write()
-            .await
-            .insert(job_id, CancellationToken::new());
-        let expired = {
-            let mut order = self.order.write().await;
-            order.push_back(job_id);
-            let mut expired = Vec::new();
-            while order.len() > self.config.retained_jobs {
-                if let Some(oldest) = order.pop_front() {
-                    expired.push(oldest);
-                }
-            }
-            expired
-        };
-        if !expired.is_empty() {
-            let mut jobs = self.jobs.write().await;
-            let mut cancellations = self.cancellations.write().await;
-            for oldest in expired {
-                jobs.remove(&oldest);
-                cancellations.remove(&oldest);
-            }
+        ledger.jobs.insert(job_id, job.clone());
+        ledger.cancellations.insert(job_id, token);
+        ledger.outstanding += 1;
+        self.outstanding.send_replace(ledger.outstanding);
+        ledger.order.push_back(job_id);
+        self.emit(ledger, job);
+        JobGuard {
+            governor: self.clone(),
+            id: job_id,
+            queued: Instant::now(),
         }
-        self.emit(job).await;
-        job_id
+    }
+
+    fn prune_history(&self, ledger: &mut Ledger) {
+        let terminal =
+            |job: &JobSnapshot| !matches!(job.state, JobState::Queued | JobState::Running);
+        let mut excess = ledger
+            .jobs
+            .values()
+            .filter(|job| terminal(job))
+            .count()
+            .saturating_sub(self.config.retained_jobs);
+        let Ledger { jobs, order, .. } = ledger;
+        order.retain(|id| {
+            if excess > 0 && jobs.get(id).is_some_and(terminal) {
+                jobs.remove(id);
+                excess -= 1;
+                false
+            } else {
+                true
+            }
+        });
     }
 
     async fn run_registered<T, F>(
         &self,
-        job_id: Uuid,
+        guard: JobGuard,
         request: WorkloadRequest,
         task: F,
     ) -> ChronosResult<T>
@@ -282,30 +604,46 @@ impl Governor {
         T: Send,
         F: Future<Output = ChronosResult<T>> + Send,
     {
+        let (running, token) = self.acquire(guard, &request).await?;
+        let result = tokio::select! {
+            biased;
+            _ = token.cancelled() => Err(ChronosError::Cancelled),
+            output = task => output,
+        };
+        self.complete(&running, &result);
+        drop(running);
+        result
+    }
+
+    async fn acquire(
+        &self,
+        guard: JobGuard,
+        request: &WorkloadRequest,
+    ) -> ChronosResult<(RunningPermit, CancellationToken)> {
+        let job_id = guard.id;
+        let queued = guard.queued;
         let token = self
+            .ledger()
             .cancellations
-            .read()
-            .await
             .get(&job_id)
             .cloned()
             .ok_or_else(|| ChronosError::UnknownJob(job_id.to_string()))?;
-        let queued = Instant::now();
         let (semaphore, policy) = self.pool(request.class);
         let acquire = semaphore.acquire_owned();
+        let remaining = policy.timeout().saturating_sub(queued.elapsed());
 
         let permit: OwnedSemaphorePermit = tokio::select! {
+            biased;
             _ = token.cancelled() => {
-                self.finish(job_id, JobState::Cancelled, None, Some("cancelled while queued".into()), Some(queued.elapsed().as_millis() as u64)).await;
-                self.cancellations.write().await.remove(&job_id);
+                self.finish(job_id, JobState::Cancelled, None, Some("cancelled while queued".into()), Some(queued.elapsed().as_millis() as u64));
                 return Err(ChronosError::Cancelled);
             }
-            result = tokio::time::timeout(policy.timeout(), acquire) => {
+            result = tokio::time::timeout(remaining, acquire) => {
                 match result {
                     Ok(Ok(permit)) => permit,
                     Ok(Err(_)) => {
                         let error = ChronosError::SemaphoreClosed(request.class.label().into());
-                        self.finish(job_id, JobState::Failed, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64)).await;
-                        self.cancellations.write().await.remove(&job_id);
+                        self.finish(job_id, JobState::Failed, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64));
                         return Err(error);
                     }
                     Err(_) => {
@@ -313,59 +651,67 @@ impl Governor {
                             class: request.class.label().into(),
                             timeout_ms: policy.wait_timeout_ms,
                         };
-                        self.finish(job_id, JobState::TimedOut, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64)).await;
-                        self.cancellations.write().await.remove(&job_id);
+                        self.finish(job_id, JobState::TimedOut, None, Some(error.to_string()), Some(queued.elapsed().as_millis() as u64));
                         return Err(error);
                     }
                 }
             }
         };
-
-        let wait_ms = queued.elapsed().as_millis() as u64;
-        self.mark_running(job_id, wait_ms).await;
-        let running = Instant::now();
-
-        let result = tokio::select! {
-            _ = token.cancelled() => Err(ChronosError::Cancelled),
-            output = task => output,
-        };
-
-        drop(permit);
-        let run_ms = running.elapsed().as_millis() as u64;
-        match &result {
-            Ok(_) => {
-                self.finish(
-                    job_id,
-                    JobState::Completed,
-                    Some(run_ms),
-                    None,
-                    Some(wait_ms),
-                )
-                .await
-            }
-            Err(ChronosError::Cancelled) => {
-                self.finish(
-                    job_id,
-                    JobState::Cancelled,
-                    Some(run_ms),
-                    Some("cancelled by observer".into()),
-                    Some(wait_ms),
-                )
-                .await
-            }
-            Err(error) => {
-                self.finish(
-                    job_id,
-                    JobState::Failed,
-                    Some(run_ms),
-                    Some(error.to_string()),
-                    Some(wait_ms),
-                )
-                .await
-            }
+        // A timeout can poll an immediately-ready semaphore first, even after
+        // its deadline. Enforce a nonzero policy from actual registration.
+        if policy.wait_timeout_ms != 0 && queued.elapsed() >= policy.timeout() {
+            let error = ChronosError::QueueTimeout {
+                class: request.class.label().into(),
+                timeout_ms: policy.wait_timeout_ms,
+            };
+            self.finish(
+                job_id,
+                JobState::TimedOut,
+                None,
+                Some(error.to_string()),
+                Some(queued.elapsed().as_millis() as u64),
+            );
+            drop(permit);
+            return Err(error);
         }
-        self.cancellations.write().await.remove(&job_id);
-        result
+        let wait_ms = queued.elapsed().as_millis() as u64;
+        if !self.mark_running(job_id, wait_ms, &token) {
+            self.finish(
+                job_id,
+                JobState::Cancelled,
+                None,
+                Some("cancelled before execution".into()),
+                Some(wait_ms),
+            );
+            drop(permit);
+            return Err(ChronosError::Cancelled);
+        }
+        Ok((
+            RunningPermit {
+                _permit: permit,
+                guard,
+                wait_ms,
+                started: Instant::now(),
+            },
+            token,
+        ))
+    }
+
+    fn complete<T>(&self, running: &RunningPermit, result: &ChronosResult<T>) {
+        let (state, error) = match result {
+            Ok(_) => (JobState::Completed, None),
+            Err(ChronosError::Cancelled) => {
+                (JobState::Cancelled, Some("cancelled by observer".into()))
+            }
+            Err(error) => (JobState::Failed, Some(error.to_string())),
+        };
+        self.finish(
+            running.guard.id,
+            state,
+            Some(running.started.elapsed().as_millis() as u64),
+            error,
+            Some(running.wait_ms),
+        );
     }
 
     fn pool(&self, class: WorkloadClass) -> (Arc<Semaphore>, PoolPolicy) {
@@ -404,19 +750,25 @@ impl Governor {
         }
     }
 
-    async fn mark_running(&self, job_id: Uuid, wait_ms: u64) {
-        let job = {
-            let mut jobs = self.jobs.write().await;
-            let job = jobs.get_mut(&job_id).expect("registered job");
-            job.state = JobState::Running;
-            job.started_at = Some(Utc::now());
-            job.wait_ms = Some(wait_ms);
-            job.clone()
+    fn mark_running(&self, job_id: Uuid, wait_ms: u64, token: &CancellationToken) -> bool {
+        let mut ledger = self.ledger();
+        // Admission closure and promotion share the same lock. A queued job
+        // cannot promote after shutdown starts, even before its token is signalled.
+        if ledger.closing || token.is_cancelled() {
+            return false;
+        }
+        let Some(job) = ledger.jobs.get_mut(&job_id) else {
+            return false;
         };
-        self.emit(job).await;
+        job.state = JobState::Running;
+        job.started_at = Some(Utc::now());
+        job.wait_ms = Some(wait_ms);
+        let event = job.clone();
+        self.emit(&mut ledger, event);
+        true
     }
 
-    async fn finish(
+    fn finish(
         &self,
         job_id: Uuid,
         state: JobState,
@@ -424,43 +776,53 @@ impl Governor {
         error: Option<String>,
         wait_ms: Option<u64>,
     ) {
-        let job = {
-            let mut jobs = self.jobs.write().await;
-            let Some(job) = jobs.get_mut(&job_id) else {
-                return;
-            };
-            job.state = state;
-            job.finished_at = Some(Utc::now());
-            if run_ms.is_some() {
-                job.run_ms = run_ms;
-            }
-            if wait_ms.is_some() {
-                job.wait_ms = wait_ms;
-            }
-            job.error = error;
-            job.clone()
+        let mut ledger = self.ledger();
+        let Some(job) = ledger.jobs.get_mut(&job_id) else {
+            return;
         };
-        {
-            let mut counters = self.counters.write().await;
-            match state {
-                JobState::Completed => counters.completed += 1,
-                JobState::Failed => counters.failed += 1,
-                JobState::Cancelled => counters.cancelled += 1,
-                JobState::TimedOut => counters.timed_out += 1,
-                _ => {}
-            }
+        if !matches!(job.state, JobState::Queued | JobState::Running) {
+            return;
         }
-        self.emit(job).await;
+        job.state = state;
+        job.finished_at = Some(Utc::now());
+        if run_ms.is_some() {
+            job.run_ms = run_ms;
+        }
+        if wait_ms.is_some() {
+            job.wait_ms = wait_ms;
+        }
+        job.error = error.map(|message| {
+            // Copy only the bounded prefix: String::truncate alone retains
+            // the original allocation, defeating a retained-memory bound.
+            let mut end = message.len().min(4096);
+            while !message.is_char_boundary(end) {
+                end -= 1;
+            }
+            message[..end].to_owned()
+        });
+        let event = job.clone();
+        let token = ledger.cancellations.remove(&job_id);
+        match state {
+            JobState::Completed => ledger.counters.completed += 1,
+            JobState::Failed => ledger.counters.failed += 1,
+            JobState::Cancelled => ledger.counters.cancelled += 1,
+            JobState::TimedOut => ledger.counters.timed_out += 1,
+            _ => {}
+        }
+        self.emit(&mut ledger, event);
+        self.prune_history(&mut ledger);
+        drop(ledger);
+        if let Some(token) = token.filter(|_| state != JobState::Completed) {
+            token.cancel();
+        }
     }
 
-    async fn emit(&self, job: JobSnapshot) {
-        let sequence = {
-            let mut counters = self.counters.write().await;
-            counters.sequence += 1;
-            counters.sequence
-        };
+    // Serialize sequence allocation and publication with the state transition.
+    // No await or user code is executed while the ledger mutex is held.
+    fn emit(&self, ledger: &mut Ledger, job: JobSnapshot) {
+        ledger.counters.sequence += 1;
         let _ = self.events.send(GovernorEvent {
-            sequence,
+            sequence: ledger.counters.sequence,
             emitted_at: Utc::now(),
             job,
         });
@@ -476,6 +838,83 @@ impl Default for Governor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallible_configuration_rejects_invalid_capacity() {
+        let mut config = GovernorConfig::default();
+        config.heavy.capacity = 0;
+        assert!(Governor::try_new(config).is_err());
+    }
+
+    #[tokio::test]
+    async fn metadata_bounds_apply_to_real_jobs() {
+        let governor = Governor::default();
+        assert!(governor
+            .submit_cooperative(
+                WorkloadRequest::demo("x".repeat(257), WorkloadClass::Heavy, 0),
+                |_| async { Ok(()) },
+            )
+            .is_err());
+        let job = governor
+            .submit_cooperative(
+                WorkloadRequest::demo("error", WorkloadClass::Heavy, 0),
+                |_| async { Err::<(), _>(ChronosError::WorkloadFailed("é".repeat(3000))) },
+            )
+            .unwrap();
+        assert!(job.wait().await.is_err());
+        let snapshot = governor.snapshot().await;
+        let error = snapshot.jobs[0].error.as_ref().unwrap();
+        assert!(error.len() <= 4096);
+        assert!(error.ends_with('é'));
+        assert_eq!(snapshot.total_failed, 1);
+        assert!(Governor::try_new(GovernorConfig {
+            retained_jobs: 10_001,
+            ..GovernorConfig::default()
+        })
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn bounded_submissions_reject_overload_and_recover() {
+        let governor = Governor::default();
+        let mut ids = Vec::new();
+        for _ in 0..256 {
+            ids.push(
+                governor
+                    .try_spawn_simulated(WorkloadRequest::demo(
+                        "bounded",
+                        WorkloadClass::Heavy,
+                        60_000,
+                    ))
+                    .unwrap(),
+            );
+        }
+        assert!(governor
+            .try_spawn_simulated(WorkloadRequest::demo("extra", WorkloadClass::Heavy, 1))
+            .is_err());
+        let rejected = governor
+            .spawn_simulated(WorkloadRequest::demo("legacy", WorkloadClass::Heavy, 1))
+            .await;
+        let snapshot = governor.snapshot().await;
+        assert_eq!(snapshot.total_failed, 1);
+        assert!(snapshot
+            .jobs
+            .iter()
+            .any(|job| job.id == rejected && job.state == JobState::Failed));
+        for id in ids {
+            governor.cancel(id).await.unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while governor.snapshot().await.total_cancelled != 256 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(governor
+            .try_spawn_simulated(WorkloadRequest::demo("recovered", WorkloadClass::Heavy, 1))
+            .is_ok());
+    }
 
     fn short_config() -> GovernorConfig {
         GovernorConfig {

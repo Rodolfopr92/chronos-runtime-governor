@@ -1,0 +1,133 @@
+name: Strict completion wake A/B
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'integrations/craft/**'
+      - 'scripts/test_native_craft_soak.py'
+      - 'scripts/test_strict_worker_recovery.py'
+      - 'scripts/test_craft_sandbox.sh'
+      - 'scripts/prepare_craft_pilot.py'
+      - 'scripts/check_craft_pilot_lock.py'
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - 'crates/**'
+      - 'integrations/office/**'
+      - 'scripts/summarize_completion_wake_ab.py'
+      - '.github/workflows/strict-completion-wake-ab.yml'
+
+env:
+  BASELINE_SHA: 7060068a5b176e5fa88baf9af05f3c3fa7ba9071
+
+permissions:
+  contents: read
+
+concurrency:
+  group: craft-wake-ab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-cli-pilots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap libssl-dev pkg-config
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/gridcraft
+          ref: 0a7149122223aeceef92076189c9a6ab55c7f03b
+          path: upstream/gridcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: UCSLabs/mailcraft
+          ref: 1f3717f707395379d699bc4a6cd979c43e7e05d6
+          path: upstream/mailcraft
+          persist-credentials: false
+      - name: Prepare pinned local source overlays
+        run: |
+          python3 scripts/prepare_craft_pilot.py gridcraft upstream/gridcraft
+          python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
+      - name: Build actual upstream CLI packages
+        id: pilot_build
+        run: |
+          # The exact Chronos compiler applies to upstream overlays too.
+          export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' rust-toolchain.toml)"
+          bash scripts/verify_rust_pin.sh
+          # Resolve the local SDK path once; retain and audit the upstream lock deltas.
+          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/gridcraft-meta.json
+          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/mailcraft-meta.json
+          python3 scripts/check_craft_pilot_lock.py upstream/gridcraft upstream/mailcraft
+          cargo build --release --locked --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
+          cargo build --release --locked --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
+          cargo build --release --locked --manifest-path integrations/craft/Cargo.toml --bins
+      - uses: actions/checkout@v5
+        with:
+          ref: 7060068a5b176e5fa88baf9af05f3c3fa7ba9071
+          path: ab-baseline
+          persist-credentials: false
+      - name: Build unchanged exact baseline with matching Rust
+        run: |
+          test "$(git -C ab-baseline rev-parse HEAD)" = "$BASELINE_SHA"
+          cmp rust-toolchain.toml ab-baseline/rust-toolchain.toml
+          export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' rust-toolchain.toml)"
+          bash scripts/verify_rust_pin.sh
+          cargo build --release --locked --manifest-path ab-baseline/integrations/craft/Cargo.toml --bins
+      - name: Matched optimized strict pilot experiments A/B/B/A (30 seconds each)
+        run: |
+          evidence="$RUNNER_TEMP/wake-ab"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/candidate.sha"
+          git -C ab-baseline rev-parse HEAD > "$evidence/baseline.sha"
+          rustc -vV > "$evidence/compiler.txt"
+          uname -srmo > "$evidence/runner.txt"
+          sha256sum \
+            "$PWD/upstream/gridcraft/target/release/gridcraft-cli" \
+            "$PWD/upstream/mailcraft/target/release/mailcraft-cli" \
+            "$PWD/ab-baseline/integrations/craft/target/release/chronos-craft-service" \
+            "$PWD/ab-baseline/integrations/craft/target/release/chronos-craft-worker" \
+            "$PWD/integrations/craft/target/release/chronos-craft-service" \
+            "$PWD/integrations/craft/target/release/chronos-craft-worker" \
+            | sed "s|$PWD/||g" > "$evidence/binaries.sha256"
+          for item in A1 B1 B2 A2; do
+            bins="$PWD/ab-baseline/integrations/craft/target/release"
+            wake=0
+            if [[ "$item" == B* ]]; then
+              bins="$PWD/integrations/craft/target/release"
+              wake=1
+            fi
+            sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+              --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+              --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
+              --property=CPUQuota=200% --property=RuntimeMaxSec=75 --working-directory="$PWD" \
+              --setenv="CHRONOS_CRAFT_PHASE_TRACE=1" \
+              --setenv="CHRONOS_CRAFT_COMPLETION_NOTIFY=$wake" \
+              /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+              python3 "$PWD/scripts/test_native_craft_soak.py" \
+              "$PWD/upstream/gridcraft/target/release/gridcraft-cli" \
+              "$PWD/upstream/mailcraft/target/release/mailcraft-cli" \
+              --bins "$bins" --seconds 30 --output "$evidence/$item.json"
+            set -o pipefail
+            sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+              --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+              --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
+              --property=CPUQuota=200% --property=RuntimeMaxSec=45 --working-directory="$PWD" \
+              --setenv="CHRONOS_CRAFT_COMPLETION_NOTIFY=$wake" \
+              /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+              python3 "$PWD/scripts/test_strict_worker_recovery.py" --bins "$bins" --pilots \
+              "$PWD/upstream/gridcraft/target/release/gridcraft-cli" \
+              "$PWD/upstream/mailcraft/target/release/mailcraft-cli" \
+              2>&1 | tee "$evidence/$item-cancel.txt"
+          done
+          python3 scripts/summarize_completion_wake_ab.py "$evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-completion-wake-ab
+          path: ${{ runner.temp }}/wake-ab/

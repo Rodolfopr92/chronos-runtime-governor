@@ -1,0 +1,86 @@
+name: CHRONOS dependency evidence
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - 'apps/desktop/package.json'
+      - 'package.json'
+      - 'integrations/office/Cargo.toml'
+      - 'integrations/craft/Cargo.toml'
+      - 'apps/desktop/src-tauri/Cargo.toml'
+      - 'crates/**/Cargo.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'integrations/craft/Cargo.lock'
+      - 'integrations/office/Cargo.lock'
+      - 'package-lock.json'
+      - '.github/workflows/dependency-evidence.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  advisory-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Scan exact lockfiles and record tool and database provenance
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/chronos-dependency-evidence"
+          db="$RUNNER_TEMP/rustsec-advisory-db"
+          mkdir -p "$out"
+          {
+            git rev-parse HEAD
+            date -u
+            npm --version
+            node --version
+            sha256sum Cargo.lock integrations/craft/Cargo.lock integrations/office/Cargo.lock package-lock.json
+          } > "$out/provenance.txt"
+          # Scanners return nonzero for advisories. Preserve outputs and statuses.
+          capture() {
+            local label="$1"
+            shift
+            local status=0
+            "$@" > "$out/$label.json" 2> "$out/$label.stderr" || status=$?
+            printf '%s=%s\n' "$label" "$status" >> "$out/exit-codes.txt"
+          }
+          capture npm-all npm audit --json
+          capture npm-production npm audit --json --omit=dev
+          bash scripts/verify_rust_pin.sh --install
+          cargo install --locked --version 0.23.0 cargo-audit
+          git clone --depth 1 https://github.com/RustSec/advisory-db "$db"
+          { cargo audit --version; git -C "$db" rev-parse HEAD; } >> "$out/provenance.txt"
+          capture rust-root cargo audit --no-fetch --db "$db" --file Cargo.lock --json
+          capture rust-craft cargo audit --no-fetch --db "$db" --file integrations/craft/Cargo.lock --json
+          capture rust-office cargo audit --no-fetch --db "$db" --file integrations/office/Cargo.lock --json
+          cat "$out/provenance.txt" "$out/exit-codes.txt"
+          python3 - "$out" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          out = Path(sys.argv[1])
+          for name in ("npm-all", "npm-production", "rust-root", "rust-craft", "rust-office"):
+              report = json.loads((out / (name + ".json")).read_text())
+              if name.startswith("npm"):
+                  assert "metadata" in report and "error" not in report, name
+                  print(name, report["metadata"]["vulnerabilities"])
+              else:
+                  assert "vulnerabilities" in report and "list" in report["vulnerabilities"], name
+                  print(name, [v["advisory"]["id"] for v in report["vulnerabilities"]["list"]])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chronos-dependency-evidence
+          path: ${{ runner.temp }}/chronos-dependency-evidence/

@@ -12,17 +12,74 @@
 <header class="hero"><div><div class="eyebrow">RUNTIME CONTROL PLANE · SHOWCASE BUILD</div><h1>CHRONOS</h1><p>Local-first workload governance for analytical and AI systems under memory pressure.</p></div><div class="chip">BROWSER SIMULATION</div></header>
 <section class="thesis"><b>WHAT THIS PROVES</b><span>Typed authority, concurrency limits, backpressure, cancellation, health diagnostics, observability, and a frontend that never owns the machine.</span></section>
 <section class="pools"><article class="card"><header><span>HEAVY</span><b id="heavyCount">1/1</b></header><p>DuckDB · solvers · model inference · benchmarks</p><div class="meter"><i id="heavyMeter" style="width:0"></i></div><small id="heavyDetail">0 running · 0 queued</small></article><article class="card ingest"><header><span>INGEST</span><b id="ingestCount">2/2</b></header><p>CSV/XLSX · Parquet · batch normalization</p><div class="meter"><i id="ingestMeter" style="width:0"></i></div><small id="ingestDetail">0 running · 0 queued</small></article><article class="card metric"><span>HOST CPU</span><b id="cpu">32.1%</b><small>CHRONOS process 6.4%</small></article><article class="card metric"><span>HOST MEMORY</span><b id="ram">7.2 GB</b><small>16.0 GB installed</small></article></section>
-<section class="grid"><article class="panel"><div class="title"><span>01</span><div><h2>Workload laboratory</h2><p>Launch pressure. The interface requests; the governor decides.</p></div></div><div class="actions"><button onclick="launch('heavy','DuckDB analytical scan',4200,560,false)"><b>HEAVY SCAN</b><small>1 permit · 560 MB hint</small></button><button onclick="launch('ingest','Parquet ingestion A',5200,380,false)"><b>INGEST A</b><small>2 permit pool · 380 MB</small></button><button onclick="launch('ingest','Parquet ingestion B',4800,410,false)"><b>INGEST B</b><small>Runs beside ingest A</small></button><button onclick="launch('heavy','Synthetic failure',1600,320,true)"><b>FAILURE PATH</b><small>Proves permit release</small></button></div><button class="burst" onclick="burst()">RUN CONTENTION DEMO</button><p class="notice" id="notice">Ready. Launch a workload to watch CHRONOS arbitrate the machine.</p></article><article class="panel"><div class="title"><span>02</span><div><h2>Authority boundary</h2><p>The renderer cannot allocate permits, open SQL, or touch arbitrary paths.</p></div></div><div class="flow"><div class="step"><b>FRONTEND</b><span>Intent · status · cancellation</span><i>→</i></div><div class="step"><b>TYPED IPC</b><span>Commands · DTOs · events</span><i>→</i></div><div class="step"><b>RUST CORE</b><span>Policy · semaphores · lifecycle</span><i>→</i></div><div class="step"><b>MACHINE</b><span>CPU · RAM · database · vault</span></div></div><div class="rules"><span>HEAVY capacity = 1</span><span>INGEST capacity = 2</span><span>Timeouts are policy</span><span>Cancellation releases permits</span></div></article></section>
+<section class="grid"><article class="panel"><div class="title"><span>01</span><div><h2>Workload laboratory</h2><p>Launch pressure. The interface requests; the governor decides.</p></div></div><div class="actions"><button onclick="launch('heavy','DuckDB analytical scan',4200,560,false)"><b>HEAVY SCAN</b><small>1 permit · 560 MB hint</small></button><button onclick="launch('ingest','Parquet ingestion A',5200,380,false)"><b>INGEST A</b><small>2 permit pool · 380 MB</small></button><button onclick="launch('ingest','Parquet ingestion B',4800,410,false)"><b>INGEST B</b><small>Runs beside ingest A</small></button><button onclick="launch('heavy','Synthetic failure',1600,320,true)"><b>FAILURE PATH</b><small>Proves permit release</small></button></div><button class="burst" onclick="burst()">RUN CONTENTION DEMO</button><p class="notice" id="notice">Browser simulation only. Up to 8 waiting jobs per class; queue deadline: 15 seconds.</p></article><article class="panel"><div class="title"><span>02</span><div><h2>Authority boundary</h2><p>The renderer cannot allocate permits, open SQL, or touch arbitrary paths.</p></div></div><div class="flow"><div class="step"><b>FRONTEND</b><span>Intent · status · cancellation</span><i>→</i></div><div class="step"><b>TYPED IPC</b><span>Commands · DTOs · events</span><i>→</i></div><div class="step"><b>RUST CORE</b><span>Policy · semaphores · lifecycle</span><i>→</i></div><div class="step"><b>MACHINE</b><span>CPU · RAM · database · vault</span></div></div><div class="rules"><span>HEAVY capacity = 1</span><span>INGEST capacity = 2</span><span>Queue deadline = 15s</span><span>Cancellation releases a simulated slot</span></div></article></section>
 <section class="panel jobs"><div class="title"><span>03</span><div><h2>Live job ledger</h2><p id="jobSummary">0 active · 4 completed · 0 failed</p></div></div><div class="jobhead"><span>WORKLOAD</span><span>CLASS</span><span>STATE</span><span>WAIT</span><span>RUN</span><span>ACTION</span></div><div id="jobRows"></div></section>
 <section class="diag"><article class="panel"><div class="title"><span>04</span><div><h2>Nest health</h2><p>Read-only polling is separate from persisted snapshots.</p></div></div><div class="rows"><div><span>Database</span><b>local://chronos-showcase.db</b></div><div><span>Integrity</span><b class="good">OK</b></div><div><span>Database size</span><b>1.75 MB</b></div><div><span>Rows / tables</span><b>248 / 4</b></div><div><span>Vault</span><b>4 files · 160 KB</b></div></div></article><article class="panel"><div class="title"><span>05</span><div><h2>Performance proof</h2><p>The benchmark itself enters the HEAVY pool.</p></div></div><div class="rows"><div><span>Process RSS</span><b id="rss">132 MB</b></div><div><span>HEAVY available</span><b id="heavyAvail">1/1</b></div><div><span>Mean query</span><b>237 µs</b></div><div><span>Range</span><b>91–812 µs</b></div></div></article></section>
 <footer><span>CHRONOS v0.1.0</span><span>Standalone engineering showcase by Rodolfo P. Rodrigues</span></footer>
 </main><script>
-const jobs=[];let completed=4,failed=0,cancelled=0;const caps={heavy:1,ingest:2};
-function id(){return crypto.randomUUID()}
-function launch(cls,label,duration,memory,fail){const job={id:id(),cls,label,duration,memory,fail,state:'queued',queued:Date.now(),started:null,finished:null,error:null};jobs.unshift(job);notice.textContent=label+' queued as '+job.id.slice(0,8)+'. Permit policy decides when it runs.';render();promote(job)}
-function promote(job){if(job.state!=='queued')return;const running=jobs.filter(j=>j.cls===job.cls&&j.state==='running').length;if(running>=caps[job.cls]){setTimeout(()=>promote(job),180);return}job.state='running';job.started=Date.now();render();setTimeout(()=>{if(job.state!=='running')return;job.state=job.fail?'failed':'completed';job.finished=Date.now();job.error=job.fail?'synthetic failure requested':null;if(job.fail)failed++;else completed++;render()},job.duration)}
-function cancelJob(jobId){const job=jobs.find(j=>j.id===jobId);if(job&&(job.state==='queued'||job.state==='running')){job.state='cancelled';job.finished=Date.now();job.error='cancelled by observer';cancelled++;notice.textContent=job.label+' cancelled. Permit reclamation is automatic.';render()}}
+const jobs=[];
+let completed=4,failed=0,cancelled=0;
+const caps={heavy:1,ingest:2},queueLimit=8,queueWaitMs=15000,historyLimit=12;
+const active=job=>job.state==='queued'||job.state==='running';
+const notice=document.getElementById('notice');
+const [heavyAvail,jobSummary,jobRows,cpu,ram,rss]=
+  ['heavyAvail','jobSummary','jobRows','cpu','ram','rss'].map(id=>document.getElementById(id));
+function launch(cls,label,duration,memory,fail){
+  if(jobs.filter(job=>job.cls===cls&&job.state==='queued').length>=queueLimit){
+    notice.textContent=cls.toUpperCase()+' queue full (8 waiting). Try again after a job finishes.';
+    return;
+  }
+  const job={id:crypto.randomUUID(),cls,label,duration,memory,fail,state:'queued',
+    queued:performance.now(),started:null,finished:null,error:null,timer:null};
+  jobs.unshift(job);
+  job.timer=setTimeout(()=>settle(job,'failed','queue deadline exceeded'),queueWaitMs);
+  notice.textContent=label+' submitted to the browser simulation.';
+  drain(cls);
+  render();
+}
+function finish(job,state,error){
+  if(!active(job))return false;
+  clearTimeout(job.timer);
+  job.timer=null;
+  job.state=state;
+  job.finished=performance.now();
+  job.error=error;
+  if(state==='failed')failed++;
+  else if(state==='cancelled')cancelled++;
+  else completed++;
+  // Keep cancelled or long-running older rows visible until they finish.
+  const terminal=jobs.filter(item=>!active(item)).sort((a,b)=>b.finished-a.finished);
+  for(const stale of terminal.slice(historyLimit))jobs.splice(jobs.indexOf(stale),1);
+  return true;
+}
+function settle(job,state,error){
+  if(!finish(job,state,error))return;
+  drain(job.cls);
+  render();
+}
+function drain(cls){
+  let available=caps[cls]-jobs.filter(job=>job.cls===cls&&job.state==='running').length;
+  for(const job of jobs.filter(job=>job.cls===cls&&job.state==='queued').reverse()){
+    if(performance.now()-job.queued>=queueWaitMs){
+      finish(job,'failed','queue deadline exceeded');
+      continue;
+    }
+    if(available===0)break;
+    clearTimeout(job.timer);
+    job.state='running';
+    job.started=performance.now();
+    available--;
+    job.timer=setTimeout(()=>settle(job,job.fail?'failed':'completed',
+      job.fail?'synthetic failure requested':null),job.duration);
+  }
+}
+function cancelJob(jobId){
+  const job=jobs.find(item=>item.id===jobId);
+  if(!job||!active(job))return;
+  settle(job,'cancelled','cancelled by observer');
+  notice.textContent=job.label+' cancelled.';
+}
 function burst(){launch('heavy','Heavy burst 1',3800,420,false);launch('heavy','Heavy burst 2',2400,360,false);launch('ingest','Ingest burst 1',3600,300,false);launch('ingest','Ingest burst 2',3600,300,false);launch('ingest','Ingest burst 3',2200,260,false)}
-function render(){for(const cls of ['heavy','ingest']){const running=jobs.filter(j=>j.cls===cls&&j.state==='running').length,queued=jobs.filter(j=>j.cls===cls&&j.state==='queued').length,avail=caps[cls]-running;document.getElementById(cls+'Count').textContent=avail+'/'+caps[cls];document.getElementById(cls+'Meter').style.width=(running/caps[cls]*100)+'%';document.getElementById(cls+'Detail').textContent=running+' running · '+queued+' queued';if(cls==='heavy')heavyAvail.textContent=avail+'/'+caps[cls]}const active=jobs.filter(j=>j.state==='running'||j.state==='queued').length;jobSummary.textContent=active+' active · '+completed+' completed · '+failed+' failed · '+cancelled+' cancelled';jobRows.innerHTML=jobs.slice(0,12).map(j=>`<div class="job"><span><b>${j.label}</b><small>${j.id.slice(0,8)} · ${j.memory} MB hint</small></span><span>${j.cls.toUpperCase()}</span><span><i class="dot ${j.state}"></i>${j.state.toUpperCase()}</span><span>${j.started?j.started-j.queued+' ms':'—'}</span><span>${j.finished&&j.started?j.finished-j.started+' ms':'—'}</span><span>${j.state==='queued'||j.state==='running'?`<button class="cancel" onclick="cancelJob('${j.id}')">CANCEL</button>`:`<small>${j.error||'closed'}</small>`}</span></div>`).join('')}
-setInterval(()=>{const wave=(Math.sin(Date.now()/1200)+1)/2;cpu.textContent=(18+wave*34).toFixed(1)+'%';ram.textContent=(6.2+wave*1.4).toFixed(2)+' GB';rss.textContent=(118+wave*28).toFixed(0)+' MB'},500);render();
+function render(){for(const cls of ['heavy','ingest']){const running=jobs.filter(j=>j.cls===cls&&j.state==='running').length,queued=jobs.filter(j=>j.cls===cls&&j.state==='queued').length,avail=caps[cls]-running;document.getElementById(cls+'Count').textContent=avail+'/'+caps[cls];document.getElementById(cls+'Meter').style.width=(running/caps[cls]*100)+'%';document.getElementById(cls+'Detail').textContent=running+' running · '+queued+' queued';if(cls==='heavy')heavyAvail.textContent=avail+'/'+caps[cls]}const active=jobs.filter(j=>j.state==='running'||j.state==='queued').length;jobSummary.textContent=active+' active · '+completed+' completed · '+failed+' failed · '+cancelled+' cancelled';jobRows.innerHTML=jobs.map(j=>`<div class="job"><span><b>${j.label}</b><small>${j.id.slice(0,8)} · ${j.memory} MB hint</small></span><span>${j.cls.toUpperCase()}</span><span><i class="dot ${j.state}"></i>${j.state.toUpperCase()}</span><span>${j.started!==null?Math.floor(j.started-j.queued)+' ms':'—'}</span><span>${j.finished!==null&&j.started!==null?Math.floor(j.finished-j.started)+' ms':'—'}</span><span>${j.state==='queued'||j.state==='running'?`<button class="cancel" onclick="cancelJob('${j.id}')">CANCEL</button>`:`<small>${j.error||'closed'}</small>`}</span></div>`).join('')}
+setInterval(()=>{const wave=(Math.sin(performance.now()/1200)+1)/2;cpu.textContent=(18+wave*34).toFixed(1)+'%';ram.textContent=(6.2+wave*1.4).toFixed(2)+' GB';rss.textContent=(118+wave*28).toFixed(0)+' MB'},500);render();
 </script></body></html>

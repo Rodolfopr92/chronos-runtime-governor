@@ -1,0 +1,11 @@
+# Standalone Workspace-shaped SDK fixture
+
+Chronos source base: `7060068a5b176e5fa88baf9af05f3c3fa7ba9071`. Astra Workspace HEAD checked: `5154c8ae9c57822ba4cd27a23fa8106cc6cbb263`. The pilot links only the public Chronos SDK with its OOXML feature; it is not Astra Workspace, does not modify Workspace, and does not parse or render documents itself.
+
+- **Mock transport lane** drives the real standalone SDK process through disposable local discovery and capabilities, unsupported scope, cancellation control and acknowledged terminal cancellation, lost terminal response classified unknown, no implicit reconnection or second request, and an explicit later invocation for distinct synthetic input. Mock responses are not cgroup, parsing, kernel, or authority correctness evidence.
+- **Strict lane** runs a real Chronos authority and real Bubblewrap OOXML worker on a generated DOCX, checks all four metadata fields, confirms capability-based refusal for the CSV-only scope and transport-unavailable without discovery. For cancellation only, the trusted setup gate holds the designated worker after joining its cgroup while the client waits at the job boundary; it never parses a document. The real authority must acknowledge cancellation and restore capacity. This lane does not inject a real terminal-response loss.
+- Extending this to a Workspace feature still requires the SDK pin, distribution decision and local workflow acceptance defined in the handoff. Its native scope conveys no mailbox/send permission.
+
+Reproduce with `cargo build --locked --manifest-path integrations/workspace-consumer/Cargo.toml`, then `python3 scripts/test_workspace_consumer.py mock integrations/workspace-consumer/target/debug/chronos-workspace-consumer`. The strict subcommand requires the existing delegated `chronos-ci-sandbox.service` setup and locked debug build of both Craft service and worker; see [strict-office workflow](../../.github/workflows/strict-office.yml).
+
+Local evidence: locked offline build, Clippy with warnings denied, Python syntax, YAML parse and missing-authority process outcome passed. Opening a local Unix listener returned EPERM in the VM; systemd/delegated cgroups were absent. Remaining executions belong to hosted CI and are not locally verified.

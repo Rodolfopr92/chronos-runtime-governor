@@ -1,0 +1,62 @@
+name: Strict Office mixed admission
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'crates/chronos-client/**'
+      - 'crates/chronos-core/**'
+      - 'integrations/craft/**'
+      - 'integrations/office/**'
+      - 'integrations/workspace-consumer/**'
+      - 'scripts/test_workspace_consumer.py'
+      - 'scripts/test_craft_client_lifecycle.py'
+      - 'scripts/test_strict_office_contention.py'
+      - 'scripts/test_native_craft_soak.py'
+      - 'scripts/test_strict_worker_recovery.py'
+      - 'scripts/test_craft_sandbox.sh'
+      - '.github/workflows/strict-office.yml'
+permissions:
+  contents: read
+jobs:
+  strict-office:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: bash scripts/verify_rust_pin.sh --install
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: cargo test --locked -p chronos-client --features ooxml
+      - run: cargo test --locked --manifest-path integrations/office/Cargo.toml
+      - run: cargo build --release --locked --manifest-path integrations/craft/Cargo.toml --bins
+      - run: cargo build --locked --manifest-path integrations/workspace-consumer/Cargo.toml
+      - run: cargo build --locked --manifest-path integrations/craft/Cargo.toml --bins
+      - name: Verify isolated SDK consumer using mock transport
+        run: python3 scripts/test_workspace_consumer.py mock integrations/workspace-consumer/target/debug/chronos-workspace-consumer
+      - name: Verify isolated SDK consumer against actual strict authority
+        timeout-minutes: 3
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect --setenv=CHRONOS_CRAFT_COMPLETION_NOTIFY=1 \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_workspace_consumer.py" strict "$PWD/integrations/workspace-consumer/target/debug/chronos-workspace-consumer"
+      - name: Verify strict resource-backed mixed-size FIFO and both wire versions
+        timeout-minutes: 5
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect --setenv=CHRONOS_CRAFT_COMPLETION_NOTIFY=1 \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_strict_office_contention.py" --bins "$PWD/integrations/craft/target/release" --output "$PWD/office-contention.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-office-contention
+          path: office-contention.json

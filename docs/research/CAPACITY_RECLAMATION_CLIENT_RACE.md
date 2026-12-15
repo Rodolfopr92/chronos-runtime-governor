@@ -1,0 +1,7 @@
+# Capacity reclamation versus client termination
+
+Base: `8029175b6a76be319ec995442a3d6b3c5e76af04`. The strict CI fixture reserves capacity with two controlled worker trees, observes a real GridCraft or MailCraft CLI in FIFO, then uses a two-thread barrier so termination of that client and termination of the designated blocker are initiated without waiting for each other. Actual release still depends on strict worker reaping; no arbitrary assumption about syscall ordering. This supplements the prior ordered abandon-before-release fixture, not replaces it.
+
+Valid authority classifications are (1) abandoned before admission, (2) admitted then cancelled, or (3) admitted and completed. The second held job is explicitly cancelled afterward, independently. Counters distinguish outcomes and assert zero pending, unrelated rejects or timeouts, with no second execution, fully reclaimed capacity and no worker groups. A fresh distinct payload for the same app then succeeds. Four iterations per pilot record the observed order; failure to observe all possible outcomes is not a correctness failure and their measured frequencies are not scheduler probabilities. An unobserved terminal result in a terminated client remains unknown to it and is never replayed.
+
+Run `scripts/test_strict_worker_recovery.py --race-pilots GRIDCRAFT MAILCRAFT` inside the existing dedicated strict delegated runner, with the pinned built binaries. Strict CI result pending.
