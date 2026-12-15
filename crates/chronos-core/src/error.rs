@@ -13,6 +13,12 @@ pub enum ChronosError {
     #[error("workload failed: {0}")]
     WorkloadFailed(String),
 
+    #[error("worker group CPU budget exceeded")]
+    WorkerCpuBudgetExceeded,
+
+    #[error("worker wall deadline exceeded")]
+    WorkerWallDeadlineExceeded,
+
     #[error("unknown job: {0}")]
     UnknownJob(String),
 

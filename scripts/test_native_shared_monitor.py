@@ -91,6 +91,9 @@ def main():
         service_root = xdg / "chronos-craft"
         service_root.mkdir(mode=0o700)
         first_service, first_generation = first.enter_context(authority(service_root, cgroup))
+        with ExitStack() as capability:
+            _, response = session(capability, first_generation, "chronos-monitor", "csv", version=2)
+            assert response.readline(256) == b"ERR operation\n"
         first_token = (first_generation / "chronos-monitor.token").read_bytes()
         env = {**os.environ, "XDG_RUNTIME_DIR": str(xdg), "XDG_DATA_HOME": str(xdg / "data"),
                "XDG_CONFIG_HOME": str(xdg / "config"), "GDK_BACKEND": "x11"}

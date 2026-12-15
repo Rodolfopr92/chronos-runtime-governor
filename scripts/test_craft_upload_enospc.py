@@ -80,20 +80,39 @@ def main():
                 result = reader.readline(256)
             except ConnectionResetError:
                 result = b""
-            assert result == b"" or result.startswith(b"ERR "), result
+            assert result == b"ERR storage-full\n", result
             assert monitor(directory, "monitor") == before
             assert monitor(directory, "admission") == admission
             assert daemon.poll() is None
             assert not list(parent.glob("chronos-*"))
+            page = os.statvfs(mount).f_frsize
+            assert page == 4096 and len(CSV) < page
+            for pages, phase in [(1, "worker-input"), (2, "worker-output")]:
+                os.truncate(filler, written - pages * page)
+                assert os.statvfs(mount).f_bavail == pages
+                with socket.socket(socket.AF_UNIX) as peer:
+                    peer.settimeout(5)
+                    peer.connect(str(directory / "service.sock"))
+                    peer.sendall(f"CHRONOS/2 gridcraft {token} csv {len(CSV)}\n".encode())
+                    with peer.makefile("rb") as reply:
+                        assert reply.readline(256) == b"READY\n"
+                        peer.sendall(CSV)
+                        job = reply.readline(256).strip().split()
+                        assert len(job) == 2 and job[0] == b"JOB", job
+                        assert reply.readline(256).strip() == b"FAILED " + job[1] + b" execution"
+                assert monitor(directory, "monitor") == (8, 512, 1, pages, 0, 0)
+                assert os.statvfs(mount).f_bavail == pages
+                assert daemon.poll() is None and not list(parent.glob("chronos-*"))
+                print(f"strict_storage phase_inferred={phase} free_pages={pages} terminal=execution")
             filler.unlink()
             assert not list(mount.iterdir()), "staging name leaked"
             with ExitStack() as next_stack:
                 _, reader = session(next_stack, directory, "gridcraft", "csv", CSV)
                 ident = reader.readline(256).strip().removeprefix(b"JOB ")
                 assert reader.readline(256).strip() == b"OK " + ident + b" csv 8 2 2 44"
-            assert monitor(directory, "monitor") == (8, 512, 2, 0, 0, 0)
+            assert monitor(directory, "monitor") == (8, 512, 2, 2, 0, 0)
             print(f"strict_upload_enospc fixture_bytes={written} errno={errno.ENOSPC} "
-                  f"terminal={'error' if result else 'transport-closed'} "
+                  "terminal=storage-full "
                   "admissions_during_failure=0 fresh_success=1")
         finally:
             filler.unlink(missing_ok=True)

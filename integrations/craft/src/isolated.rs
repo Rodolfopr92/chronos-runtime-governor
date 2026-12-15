@@ -346,20 +346,7 @@ fn run_worker(
     let mut child = Reap(Some(child));
     let start = Instant::now();
     loop {
-        if token.is_cancelled() {
-            return Err(ChronosError::Cancelled);
-        }
-        if let Some(group) = &group
-            && group
-                .cpu_usage_usec()
-                .map_err(|_| failed("worker CPU accounting unavailable"))?
-                >= profile.cpu_time_ms * 1000
-        {
-            return Err(failed("worker group CPU budget exceeded"));
-        }
-        if start.elapsed() >= wall_time {
-            return Err(failed("worker wall deadline exceeded"));
-        }
+        // Observe an already-exited child before deciding to terminate it.
         if let Some(status) = child
             .0
             .as_mut()
@@ -372,6 +359,20 @@ fn run_worker(
                 return Err(failed("limited worker failed"));
             }
             break;
+        }
+        if token.is_cancelled() {
+            return Err(ChronosError::Cancelled);
+        }
+        if let Some(group) = &group
+            && group
+                .cpu_usage_usec()
+                .map_err(|_| failed("worker CPU accounting unavailable"))?
+                >= profile.cpu_time_ms * 1000
+        {
+            return Err(ChronosError::WorkerCpuBudgetExceeded);
+        }
+        if start.elapsed() >= wall_time {
+            return Err(ChronosError::WorkerWallDeadlineExceeded);
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -472,9 +473,10 @@ mod tests {
             Duration::from_millis(30),
             None,
         );
-        assert!(
-            matches!(result, Err(ChronosError::WorkloadFailed(message)) if message.contains("deadline"))
-        );
+        assert!(matches!(
+            result,
+            Err(ChronosError::WorkerWallDeadlineExceeded)
+        ));
     }
 
     #[test]

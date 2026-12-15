@@ -51,6 +51,8 @@ pub enum Event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     QueueTimeout,
+    WorkerCpuBudgetExceeded,
+    WorkerWallDeadlineExceeded,
     Execution,
     Internal,
     Other,
@@ -115,6 +117,7 @@ pub enum Rejection {
     Input,
     Shutdown,
     Deadline,
+    StorageFull,
     Other,
 }
 

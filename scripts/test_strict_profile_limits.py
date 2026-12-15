@@ -52,13 +52,13 @@ def overlay(root):
          '                .cpu_usage_usec()\n'
          '                .map_err(|_| failed("worker CPU accounting unavailable"))?\n'
          '                >= profile.cpu_time_ms * 1000\n        {\n'
-         '            return Err(failed("worker group CPU budget exceeded"));\n        }',
+         '            return Err(ChronosError::WorkerCpuBudgetExceeded);\n        }',
          '        if let Some(group) = &group {\n'
          '            let usage = group.cpu_usage_usec()\n'
          '                .map_err(|_| failed("worker CPU accounting unavailable"))?;\n'
          '            if usage >= profile.cpu_time_ms * 1000 {\n'
          '                eprintln!("QARES trigger cpu {} {}", start.elapsed().as_micros(), usage);\n'
-         '                return Err(failed("worker group CPU budget exceeded"));\n'
+         '                return Err(ChronosError::WorkerCpuBudgetExceeded);\n'
          '            }\n        }'),
         ('        if start.elapsed() >= wall_time {\n',
          '        if start.elapsed() >= wall_time {\n'
@@ -115,13 +115,13 @@ def parse(log):
     return c
 
 
-def fault_request(stack, runtime, credential, mode, version):
+def fault_request(stack, runtime, credential, mode, version, operation="csv"):
     body = f"CHRONOS-RND:{mode}".encode()
     stream = stack.enter_context(socket.socket(socket.AF_UNIX))
     stream.settimeout(17)
     stream.connect(str(runtime / "service.sock"))
     response = stack.enter_context(stream.makefile("rb"))
-    stream.sendall(f"CHRONOS/{version} gridcraft {credential} csv {len(body)}\n".encode())
+    stream.sendall(f"CHRONOS/{version} gridcraft {credential} {operation} {len(body)}\n".encode())
     if version == 2:
         assert response.readline(256) == b"READY\n"
     stream.sendall(body)
@@ -182,15 +182,19 @@ def run(service, worker, dest):
                         assert response.readline(256) == b"ERR size\n"
                         assert response.readline(1) == b""
                 assert monitor(runtime, "admission")[:5] == (0, 0, 0, 0, 0)
-                for index, mode in enumerate(("oom!", "addr", "cpu!", "pids", "wall", "out!")):
+                cases = [("oom!", False), ("addr", False), ("cpu!", True), ("pids", False),
+                         ("wall", True), ("wall", False), ("out!", False)]
+                for index, (mode, detailed) in enumerate(cases):
                     offset = os.fstat(diagnostic.fileno()).st_size
                     start = time.monotonic_ns()
                     with ExitStack() as stack:
                         version = 1 if mode == "out!" else 2
-                        failed = fault_request(stack, runtime, credential, mode, version)
+                        operation = "csv-limits" if detailed else "csv"
+                        failed = fault_request(stack, runtime, credential, mode, version, operation)
                         ident = job(failed)
                         admitted_at = time.monotonic_ns()
-                        expected_terminal = [b"FAILED", ident] + ([b"execution"] if version == 2 else [])
+                        code = {"cpu!": b"worker-cpu-budget", "wall": b"worker-wall-deadline"}[mode] if detailed else b"execution"
+                        expected_terminal = [b"FAILED", ident] + ([code] if version == 2 else [])
                         assert failed.readline(256).split() == expected_terminal
                         assert failed.readline(1) == b""
                     terminal_at = time.monotonic_ns()
@@ -230,7 +234,8 @@ def run(service, worker, dest):
                     assert monitor(runtime, "monitor") == (*expected_cap, index + 1, index + 1, 0, 0)
                     drained_log(peer_offset)
                     found.append({"fixture": mode, "protocol": version,
-                                  "expected_and_observed_status": "FAILED execution" if version == 2 else "FAILED",
+                                  "request_operation": operation,
+                                  "expected_and_observed_status": f"FAILED {code.decode()}" if version == 2 else "FAILED",
                                   "submission_to_job_us": (admitted_at - start) // 1000,
                                   "job_to_terminal_us": (terminal_at - admitted_at) // 1000,
                                   "job_to_observed_reservation_recovery_us": (cap_at - admitted_at) // 1000,

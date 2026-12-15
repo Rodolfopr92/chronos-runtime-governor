@@ -1,0 +1,33 @@
+name: Chronos minimum Rust compatibility
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/src-tauri/**'
+      - 'crates/**'
+      - 'integrations/craft/**'
+      - 'Cargo.*'
+      - '.github/workflows/rust-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiler-floors:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install native desktop headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev pkg-config
+      - name: Test minimum declared toolchains
+        run: |
+          rustup toolchain install 1.80.0 1.89.0 1.95.0 --profile minimal
+          cargo +1.80.0 check --locked -p chronos-client
+          cargo +1.89.0 check --locked -p chronos-core -p chronos-desktop
+          cargo +1.95.0 check --locked --manifest-path integrations/craft/Cargo.toml
+          git diff --exit-code -- Cargo.lock integrations/craft/Cargo.lock

@@ -1,0 +1,61 @@
+name: Strict native admission contention
+on:
+  workflow_dispatch:
+    inputs:
+      include_600s:
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '**/Cargo.lock'
+      - 'crates/**'
+      - 'integrations/craft/**'
+      - 'scripts/test_strict_fifo_contention.py'
+      - 'scripts/test_strict_worker_recovery.py'
+      - 'scripts/test_craft_sandbox.sh'
+      - 'scripts/verify_rust_pin.sh'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/strict-admission.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: bash scripts/verify_rust_pin.sh --install
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: Build unchanged authority and disposable strict worker overlay
+        run: |
+          cargo build --locked --manifest-path integrations/craft/Cargo.toml --bin chronos-craft-service
+          overlay="$(mktemp -d "$RUNNER_TEMP/fifo-overlay.XXXXXX")"
+          git archive HEAD | tar -xf - -C "$overlay"
+          python3 scripts/test_strict_fifo_contention.py "$overlay" --prepare
+          CARGO_TARGET_DIR="$overlay/target" cargo build --locked --manifest-path "$overlay/integrations/craft/Cargo.toml" --bin chronos-craft-worker
+          printf 'FIFO_WORKER=%s\n' "$overlay/target/debug/chronos-craft-worker" >> "$GITHUB_ENV"
+      - name: Verify FIFO with four strict identities (5, 30, 120 seconds)
+        env:
+          INCLUDE_600S: ${{ inputs.include_600s }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/fifo-evidence"
+          tiers=(5 30 120)
+          if [[ "$INCLUDE_600S" == "true" ]]; then tiers+=(600); fi
+          for seconds in "${tiers[@]}"; do
+            sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+              --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+              --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 \
+              --property=CPUQuota=200% --property=RuntimeMaxSec="$((seconds + 25))" --working-directory="$PWD" \
+              /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+              python3 "$PWD/scripts/test_strict_fifo_contention.py" "$FIFO_WORKER" \
+              --seconds "$seconds" --output "$RUNNER_TEMP/fifo-evidence/fifo-$seconds.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-fifo-evidence
+          path: ${{ runner.temp }}/fifo-evidence/
+          if-no-files-found: ignore

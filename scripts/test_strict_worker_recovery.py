@@ -82,7 +82,7 @@ def job(reader):
     return ident
 
 
-def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None):
+def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queued_pilot=None):
     with tempfile.TemporaryDirectory(prefix="chronos-strict-recovery-") as scratch, ExitStack() as stack:
         base = Path(scratch)
         runtime = base / "runtime"
@@ -126,6 +126,32 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None):
             blocker_job = job(second)
             blocker_group, _ = open_group(stack, parent, base / "second/ready")
             assert monitor(directory, "monitor")[:2] == (6, 128)
+            if queued_pilot:
+                payload = base / "queued-pilot"
+                payload.write_bytes(MAIL if peer_op == "mail" else CSV)
+                env = os.environ.copy()
+                env.pop("CHRONOS_PILOT_VERIFY_CANCEL", None)
+                with subprocess.Popen([queued_pilot, "chronos-profile", runtime, payload],
+                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as queued:
+                    try:
+                        until(lambda: monitor(directory, "admission")[0] == 1, seconds=1.4)
+                        queued.kill()
+                        out, err = queued.communicate(timeout=3)
+                        assert queued.returncode < 0 and not out and not err, (out, err)
+                        # Do not release the blockers until the disconnected
+                        # waiter has disappeared. This explicitly covers removal
+                        # with capacity still occupied, not the release race.
+                        until(lambda: monitor(directory, "admission")[0] == 0, seconds=4)
+                    finally:
+                        if queued.poll() is None:
+                            queued.kill()
+                            queued.communicate()
+                waiting, admitted, rejected, timed_out, abandoned, *_ = monitor(directory, "admission")
+                assert (waiting, admitted, rejected) == (0, 2, 0)
+                assert timed_out + abandoned == 1
+                assert monitor(directory, "monitor") == (6, 128, 0, 0, 0, 0)
+                assert not gone(failing_group) and not gone(blocker_group)
+                print(f"{peer_app} disconnected while queued: timeouts={timed_out}, abandoned={abandoned}; no admission", flush=True)
             _, peer = session(stack, directory, peer_app, peer_op, MAIL if peer_op == "mail" else CSV)
             until(lambda: monitor(directory, "admission")[0] == 1, seconds=1.4)
             assert not gone(failing_group) and not gone(blocker_group)
@@ -201,13 +227,19 @@ def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
+    parser.add_argument("--queued-pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
     args = parser.parse_args()
+    if args.pilots and args.queued_pilots:
+        parser.error("--pilots and --queued-pilots are mutually exclusive")
     parent = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
     if parent.name != "chronos-ci-sandbox.service" or not (parent / "cgroup.controllers").is_file():
         raise SystemExit("requires the dedicated delegated CHRONOS test unit")
     if args.pilots:
         exercise(parent, "gridcraft", "mailcraft", "csv", "mail", args.pilots[0].resolve(strict=True))
         exercise(parent, "mailcraft", "gridcraft", "mail", "csv", args.pilots[1].resolve(strict=True))
+    elif args.queued_pilots:
+        exercise(parent, "gridcraft", "mailcraft", "csv", "mail", queued_pilot=args.queued_pilots[1].resolve(strict=True))
+        exercise(parent, "mailcraft", "gridcraft", "mail", "csv", queued_pilot=args.queued_pilots[0].resolve(strict=True))
     else:
         exercise(parent, "gridcraft", "mailcraft", "csv", "mail")
         exercise(parent, "mailcraft", "gridcraft", "mail", "csv")

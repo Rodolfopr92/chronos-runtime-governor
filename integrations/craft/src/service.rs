@@ -388,10 +388,15 @@ fn session(
     if words[3] == "caps" && words[4] == "0" {
         return writeln!(
             stream,
-            "CAPS {version}{}{}{}",
+            "CAPS {version}{}{}{}{}",
             if client.csv { " csv" } else { "" },
             if client.mail { " mail" } else { "" },
             if client.monitor { " monitor" } else { "" },
+            if version == 2 && (client.csv || client.mail) {
+                " limit-errors"
+            } else {
+                ""
+            },
         );
     }
     if version == 2 && words[3] == "admission" && words[4] == "0" && client.monitor {
@@ -436,7 +441,10 @@ fn session(
         }
         return stream.write_all(b"END\n");
     }
+    let detailed_limits = version == 2 && matches!(words[3], "csv-limits" | "mail-limits");
     let operation = match words[3] {
+        "csv-limits" if detailed_limits && client.csv => Operation::ProfileCsv,
+        "mail-limits" if detailed_limits && client.mail => Operation::ProfileMail,
         "csv" if client.csv => Operation::ProfileCsv,
         "mail" if client.mail => Operation::ProfileMail,
         _ => return stream.write_all(b"ERR operation\n"),
@@ -458,7 +466,13 @@ fn session(
         return stream.write_all(b"ERR application-busy\n");
     }
     let lease = SessionLease(&client.active);
-    let mut file = tempfile::tempfile()?;
+    let mut file = match tempfile::tempfile() {
+        Ok(file) => file,
+        Err(error) if version == 2 && error.raw_os_error() == Some(libc::ENOSPC) => {
+            return stream.write_all(b"ERR storage-full\n");
+        }
+        Err(error) => return Err(error),
+    };
     // V2 explicitly accepts the header before the client sends any bytes.
     // V1 clients continue to send the body immediately, without this reply.
     if version == 2 {
@@ -474,7 +488,12 @@ fn session(
                 return stream.write_all(b"ERR upload\n");
             }
         };
-        file.write_all(&buffer[..count])?;
+        if let Err(error) = file.write_all(&buffer[..count]) {
+            if version == 2 && error.raw_os_error() == Some(libc::ENOSPC) {
+                return stream.write_all(b"ERR storage-full\n");
+            }
+            return Err(error);
+        }
         remaining -= count;
     }
     file.rewind()?;
@@ -538,7 +557,15 @@ fn session(
                 }
                 let code = match error {
                     chronos_core::ChronosError::QueueTimeout { .. } => "queue-timeout",
-                    chronos_core::ChronosError::WorkloadFailed(_) => "execution",
+                    chronos_core::ChronosError::WorkerCpuBudgetExceeded if detailed_limits => {
+                        "worker-cpu-budget"
+                    }
+                    chronos_core::ChronosError::WorkerWallDeadlineExceeded if detailed_limits => {
+                        "worker-wall-deadline"
+                    }
+                    chronos_core::ChronosError::WorkerCpuBudgetExceeded
+                    | chronos_core::ChronosError::WorkerWallDeadlineExceeded
+                    | chronos_core::ChronosError::WorkloadFailed(_) => "execution",
                     _ => "internal",
                 };
                 return writeln!(stream, "FAILED {id} {code}");

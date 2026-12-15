@@ -180,6 +180,7 @@ fn rejection(line: &str) -> Option<Error> {
         "busy" | "application-busy" | "admission" => Rejection::Busy,
         "size" | "header" | "upload" => Rejection::Input,
         "shutdown" => Rejection::Shutdown,
+        "storage-full" => Rejection::StorageFull,
         "deadline" => Rejection::Deadline,
         _ => Rejection::Other,
     }))
@@ -379,7 +380,17 @@ impl Client {
     /// Blocking upload and admission. Run on a worker, not on a UI frame.
     /// One connection owns the job; dropping it requests cancellation server-side.
     pub fn submit(&self, operation: Operation, file: File) -> Result<Job, Error> {
-        self.submit_inner(operation, file, None)
+        self.submit_inner(operation, file, None, false)
+    }
+
+    /// Explicitly opt in to typed supervisor failures. Older authorities reject
+    /// this operation at the header; no automatic fallback or replay occurs.
+    pub fn submit_with_limit_details(
+        &self,
+        operation: Operation,
+        file: File,
+    ) -> Result<Job, Error> {
+        self.submit_inner(operation, file, None, true)
     }
 
     fn submit_inner(
@@ -387,13 +398,19 @@ impl Client {
         operation: Operation,
         mut file: File,
         cancel: Option<&AtomicBool>,
+        detailed_limits: bool,
     ) -> Result<Job, Error> {
         check_cancel(cancel)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.len() > MAX_INPUT || file.stream_position()? != 0 {
             return Err(Error::InvalidInput);
         }
-        let mut wire = self.request(operation.wire(), meta.len())?;
+        let request = match (detailed_limits, operation) {
+            (true, Operation::Csv) => "csv-limits",
+            (true, Operation::Mail) => "mail-limits",
+            (false, op) => op.wire(),
+        };
+        let mut wire = self.request(request, meta.len())?;
         let deadline = Instant::now() + REQUEST;
         let response = wire
             .line_cancellable(deadline, if meta.len() == 0 { None } else { cancel })
@@ -467,7 +484,7 @@ impl Client {
                 if flag.load(Ordering::Acquire) {
                     return Err(Error::Cancelled);
                 }
-                let mut job = client.submit_inner(operation, file, Some(&flag))?;
+                let mut job = client.submit_inner(operation, file, Some(&flag), false)?;
                 let _ = sender.try_send(Ok(Event::Accepted(job.id.clone())));
                 let mut requested = false;
                 loop {
@@ -589,6 +606,8 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
             match w.next().ok_or(Error::Protocol)? {
                 "queue-timeout" => Failure::QueueTimeout,
                 "execution" => Failure::Execution,
+                "worker-cpu-budget" => Failure::WorkerCpuBudgetExceeded,
+                "worker-wall-deadline" => Failure::WorkerWallDeadlineExceeded,
                 "internal" => Failure::Internal,
                 _ => Failure::Other,
             },
@@ -652,6 +671,20 @@ fn parse_event(line: &str, id: &str, operation: Operation) -> Result<Event, Erro
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recognizes_explicit_worker_supervisor_failures() {
+        for (code, failure) in [
+            ("worker-cpu-budget", Failure::WorkerCpuBudgetExceeded),
+            ("worker-wall-deadline", Failure::WorkerWallDeadlineExceeded),
+            ("execution", Failure::Execution),
+            ("oom", Failure::Other),
+        ] {
+            assert_eq!(
+                parse_event(&format!("FAILED id {code}"), "id", Operation::Csv).unwrap(),
+                Event::Failed("id".into(), failure),
+            );
+        }
+    }
     use super::*;
     #[test]
     fn rejects_cross_job_wrong_type_and_extra_fields() {
@@ -817,5 +850,16 @@ mod tests {
             wire.line(Instant::now() + Duration::from_secs(1)).unwrap(),
             "PENDING id"
         );
+    }
+}
+
+#[cfg(test)]
+mod storage_rejection_tests {
+    #[test]
+    fn storage_full_is_definitive_pre_admission_rejection() {
+        assert!(matches!(
+            super::rejection("ERR storage-full"),
+            Some(super::Error::Rejected(super::Rejection::StorageFull))
+        ));
     }
 }

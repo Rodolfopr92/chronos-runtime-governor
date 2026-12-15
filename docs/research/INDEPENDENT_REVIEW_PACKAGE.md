@@ -9,3 +9,9 @@ Start with [threat model](THREAT_MODEL.md), exact draft PR head and cumulative d
 5. Check ordinary and strict exact-head evidence, assign an owner to each residual risk, and record mitigations or explicit risk acceptance.
 
 AI-assisted source review, not human sign-off or offensive validation. Independent human review remains blocked on reviewer assignment and is required before expanding the trust boundary.
+
+## Focused correction review additions
+
+Read the [candidate handoff](../verification/FOCUSED_CORRECTIONS.md) alongside the exact branch-head Actions results. Review newly opt-in limit classifications and the pre-admission V2 storage rejection without treating a lost response as definitive. Independently examine completion/cancellation ordering, process-group drain, continued reservation custody, and archived legacy behavior. The monitor runner/package correction must demonstrate live behavior without weakening isolation. The earlier SQLite host evidence is retained as baseline-only.
+
+Audit independence is still outstanding. Do not interpret these additions or a clean vulnerability scan as a hostile same-UID boundary, multi-user deployment approval, or third-party audit.

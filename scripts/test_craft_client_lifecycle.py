@@ -123,9 +123,31 @@ def exercise(parent, active, peer):
             expected = b"csv 3 2" if role == "gridcraft" else b"mail 1 0"
             assert normal_run(binary, runtime, document, expected, env) != interrupted_id
             assert monitor(new, "monitor") == (8, 512, 1, 0, 0, 0)
+            # Observe governor completion before allowing the pilot to cancel.
+            with subprocess.Popen([binary, "chronos-profile", runtime, document],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE,
+                                  env={**env, "CHRONOS_PILOT_VERIFY_CANCEL": "1"}) as late:
+                try:
+                    assert select.select([late.stdout], [], [], 3)[0], "pilot admission timeout"
+                    late_id = job(late.stdout)
+                    until(lambda: monitor(new, "monitor") == (8, 512, 2, 0, 0, 0),
+                          seconds=3)
+                    out, err = late.communicate(b"CANCEL\n", timeout=8)
+                    assert late.returncode == 0 and not err, (late.returncode, err)
+                    lines = out.splitlines()
+                    assert len(lines) == 2 and lines[0] in (
+                        b"CANCEL_REQUESTED Sent", b"CANCEL_REQUESTED DeliveryUnknown"), lines
+                    assert lines[1] == b"OK " + late_id + b" " + expected, lines
+                finally:
+                    if late.poll() is None:
+                        late.kill()
+                        late.communicate()
+            assert monitor(new, "admission")[:5] == (0, 2, 0, 0, 0)
+            assert monitor(new, "monitor") == (8, 512, 2, 0, 0, 0)
         return {"client": role, "status": "PASS", "active_disconnect_cancelled": 1,
                 "peer_completions": 1, "rediscovered_completions": 1,
-                "authority_generations": 2, "worker_groups_after_shutdown": 0}
+                "completion_won_late_cancel": 1, "authority_generations": 2, "worker_groups_after_shutdown": 0}
 
 
 def main():

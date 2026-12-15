@@ -8,6 +8,7 @@ on:
       - 'integrations/craft/**'
       - 'crates/chronos-client/**'
       - 'scripts/test_native_shared_monitor.py'
+      - 'scripts/report_monitor_environment.sh'
       - '.github/workflows/native-shared-monitor.yml'
 
 permissions:
@@ -15,8 +16,8 @@ permissions:
 
 jobs:
   live-webview:
-    # Noble publishes the required WebKitGTK WebDriver package.
-    runs-on: ubuntu-24.04
+    # Match the strict Craft runner; Resolute renamed the WebDriver package.
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
@@ -31,7 +32,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev webkit2gtk-driver bubblewrap xvfb xauth
+            librsvg2-dev libxdo-dev libssl-dev webkitgtk-webdriver bubblewrap xvfb xauth
+      - name: Record strict runner prerequisites
+        run: bash scripts/report_monitor_environment.sh
       - name: Build production desktop and strict service
         run: |
           bash scripts/verify_rust_pin.sh --install
@@ -48,4 +51,5 @@ jobs:
             --property=RuntimeMaxSec=180 --working-directory="$PWD" \
             --setenv="PATH=$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin" \
             /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            /bin/bash "$PWD/scripts/report_monitor_environment.sh" --delegated \
             xvfb-run -a -s '-screen 0 1600x1200x24' python3 "$PWD/scripts/test_native_shared_monitor.py"
