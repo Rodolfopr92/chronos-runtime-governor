@@ -25,3 +25,9 @@ Start: `54cb7fd50e1737f9371918fc15e7bfc65c166381`. VM: Linux 6.18.64 x86_64, Rus
 | GUI-ACTIVE | IMPLEMENTED, NOT EXECUTED | `xvfb-run -a python3 scripts/smoke_native_workloads.py` after explicit fixture build | Real X11 tests wired; no current execution. |
 | GUI-MONITOR | BLOCKED | Requires live authority and native display integration | Lifecycle harness does not establish panel stale/rotation semantics. |
 | REVIEW | PASS | Independent defensive source review of `54cb7fd` | Code and configuration findings only; not exploitation evidence or external certification. |
+
+## Exact-head baseline carried into advanced R&D
+
+Commit `2582be950ed62a62da9264cb58723842b0152beb`, Rust 1.100.1: [native CI](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49439384990) and [pinned upstream strict CLI pilots](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49439383087) passed. GitHub reports artifact [16833862422](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49439383087/artifacts/16833862422) with SHA-256 `dfa784a10791dcdace590a2965116a7797f4834fd830b37afed09389f17a2c81`. The historical ZIP can be checked with `python3 scripts/reconcile_chronos_baseline.py ARCHIVE.zip`: fail closed on a digest mismatch and reconcile per-job, admission, completion and worker cleanup counts. These workflows do not apply to subsequent commits.
+
+The earlier real-X11 startup flake on `4395ef6` remains part of the record: [initial job](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49429151486/job/152149414707) timed out before a visible window; the [same-SHA rerun](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49429151486/job/152151930086) passed. Cause not established. Keep live native monitor, strict production-profile failure attribution, storage surfaces, saturation and human review as separate gates.

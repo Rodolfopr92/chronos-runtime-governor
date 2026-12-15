@@ -1,0 +1,35 @@
+name: Reconcile archived CHRONOS baseline
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/reconcile_chronos_baseline.py'
+      - '.github/workflows/verify-baseline-evidence.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact historical ZIP and reconcile counters
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f -- "$archive"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16833862422/zip" > "$archive"
+          python3 scripts/reconcile_chronos_baseline.py "$archive" | tee "$RUNNER_TEMP/chronos-baseline-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reconciled-chronos-baseline
+          path: ${{ runner.temp }}/chronos-baseline-summary.json
