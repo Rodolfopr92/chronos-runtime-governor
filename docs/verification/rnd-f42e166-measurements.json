@@ -1,0 +1,687 @@
+{
+  "revision": "f42e166b83583c61486ba446b2313bdf98a50c8b",
+  "sha256": "e144c39dcbe51277dcccc2b480d6a288598c2bcc5d91155cb7c9c2ce97574a66",
+  "artifact_id": 16837738014,
+  "kernel": "7.0.0-1020-azure",
+  "total_soak_successes": 6227,
+  "soak": [
+    {
+      "duration": 5,
+      "elapsed": 5.009,
+      "counts": {
+        "gridcraft": 22,
+        "mailcraft": 18
+      },
+      "queue_peak": 0,
+      "peak_rss": 5232,
+      "peak_fds": 16,
+      "peak_threads": 8,
+      "per_app": {
+        "gridcraft": {
+          "success_count": 22,
+          "successes_per_wall_second": 4.392,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 8,
+            "mail-heavy": 2
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.266,
+            "p95_ms": 20.606,
+            "p99_ms": 20.72,
+            "max_ms": 20.72,
+            "n": 22
+          },
+          "end_to_end": {
+            "p50_ms": 125.088,
+            "p95_ms": 128.569,
+            "p99_ms": 128.636,
+            "max_ms": 128.636,
+            "n": 22
+          }
+        },
+        "mailcraft": {
+          "success_count": 18,
+          "successes_per_wall_second": 3.594,
+          "outcomes_by_window": {
+            "steady": 4,
+            "burst": 8,
+            "grid-heavy": 2,
+            "mail-heavy": 4
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.299,
+            "p95_ms": 20.772,
+            "p99_ms": 20.772,
+            "max_ms": 20.772,
+            "n": 18
+          },
+          "end_to_end": {
+            "p50_ms": 123.833,
+            "p95_ms": 129.039,
+            "p99_ms": 129.039,
+            "max_ms": 129.039,
+            "n": 18
+          }
+        }
+      },
+      "worker_groups": {
+        "observations": 40,
+        "peak_charged_memory_bytes": 1744896,
+        "cpu_usec": 916763,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 1119,
+        "memory_pressure_some_usec": 0
+      },
+      "remaining_groups": [],
+      "remaining_staging": []
+    },
+    {
+      "duration": 30,
+      "elapsed": 30.006,
+      "counts": {
+        "gridcraft": 125,
+        "mailcraft": 122
+      },
+      "queue_peak": 0,
+      "peak_rss": 5340,
+      "peak_fds": 21,
+      "peak_threads": 8,
+      "per_app": {
+        "gridcraft": {
+          "success_count": 125,
+          "successes_per_wall_second": 4.166,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 46,
+            "mail-heavy": 9
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.274,
+            "p95_ms": 20.421,
+            "p99_ms": 21.093,
+            "max_ms": 21.488,
+            "n": 125
+          },
+          "end_to_end": {
+            "p50_ms": 124.818,
+            "p95_ms": 128.643,
+            "p99_ms": 128.852,
+            "max_ms": 129.432,
+            "n": 125
+          }
+        },
+        "mailcraft": {
+          "success_count": 122,
+          "successes_per_wall_second": 4.066,
+          "outcomes_by_window": {
+            "steady": 24,
+            "burst": 46,
+            "grid-heavy": 9,
+            "mail-heavy": 43
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.262,
+            "p95_ms": 21.915,
+            "p99_ms": 30.55,
+            "max_ms": 31.077,
+            "n": 122
+          },
+          "end_to_end": {
+            "p50_ms": 124.848,
+            "p95_ms": 128.772,
+            "p99_ms": 136.817,
+            "max_ms": 137.08,
+            "n": 122
+          }
+        }
+      },
+      "worker_groups": {
+        "observations": 247,
+        "peak_charged_memory_bytes": 1970176,
+        "cpu_usec": 5540961,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 9480,
+        "memory_pressure_some_usec": 1
+      },
+      "remaining_groups": [],
+      "remaining_staging": []
+    },
+    {
+      "duration": 120,
+      "elapsed": 120.005,
+      "counts": {
+        "gridcraft": 495,
+        "mailcraft": 494
+      },
+      "queue_peak": 0,
+      "peak_rss": 5368,
+      "peak_fds": 22,
+      "peak_threads": 8,
+      "per_app": {
+        "gridcraft": {
+          "success_count": 495,
+          "successes_per_wall_second": 4.125,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 182,
+            "grid-heavy": 183,
+            "mail-heavy": 34
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.308,
+            "p95_ms": 20.692,
+            "p99_ms": 22.254,
+            "max_ms": 22.646,
+            "n": 495
+          },
+          "end_to_end": {
+            "p50_ms": 124.94,
+            "p95_ms": 128.526,
+            "p99_ms": 129.444,
+            "max_ms": 224.653,
+            "n": 495
+          }
+        },
+        "mailcraft": {
+          "success_count": 494,
+          "successes_per_wall_second": 4.116,
+          "outcomes_by_window": {
+            "steady": 96,
+            "burst": 182,
+            "grid-heavy": 34,
+            "mail-heavy": 182
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.321,
+            "p95_ms": 20.734,
+            "p99_ms": 21.596,
+            "max_ms": 22.625,
+            "n": 494
+          },
+          "end_to_end": {
+            "p50_ms": 124.97,
+            "p95_ms": 128.66,
+            "p99_ms": 129.597,
+            "max_ms": 129.818,
+            "n": 494
+          }
+        }
+      },
+      "worker_groups": {
+        "observations": 989,
+        "peak_charged_memory_bytes": 1974272,
+        "cpu_usec": 22825934,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 34013,
+        "memory_pressure_some_usec": 2
+      },
+      "remaining_groups": [],
+      "remaining_staging": []
+    },
+    {
+      "duration": 600,
+      "elapsed": 600.006,
+      "counts": {
+        "gridcraft": 2475,
+        "mailcraft": 2476
+      },
+      "queue_peak": 0,
+      "peak_rss": 5404,
+      "peak_fds": 23,
+      "peak_threads": 8,
+      "per_app": {
+        "gridcraft": {
+          "success_count": 2475,
+          "successes_per_wall_second": 4.125,
+          "outcomes_by_window": {
+            "steady": 476,
+            "burst": 914,
+            "grid-heavy": 914,
+            "mail-heavy": 171
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.286,
+            "p95_ms": 20.603,
+            "p99_ms": 21.119,
+            "max_ms": 24.862,
+            "n": 2475
+          },
+          "end_to_end": {
+            "p50_ms": 124.955,
+            "p95_ms": 128.521,
+            "p99_ms": 129.266,
+            "max_ms": 229.442,
+            "n": 2475
+          }
+        },
+        "mailcraft": {
+          "success_count": 2476,
+          "successes_per_wall_second": 4.127,
+          "outcomes_by_window": {
+            "steady": 476,
+            "burst": 915,
+            "grid-heavy": 170,
+            "mail-heavy": 915
+          },
+          "submit_to_cli_job_observed": {
+            "p50_ms": 20.27,
+            "p95_ms": 20.613,
+            "p99_ms": 21.292,
+            "max_ms": 24.842,
+            "n": 2476
+          },
+          "end_to_end": {
+            "p50_ms": 124.913,
+            "p95_ms": 128.585,
+            "p99_ms": 129.461,
+            "max_ms": 131.31,
+            "n": 2476
+          }
+        }
+      },
+      "worker_groups": {
+        "observations": 4951,
+        "peak_charged_memory_bytes": 2072576,
+        "cpu_usec": 115214165,
+        "cpu_throttled_usec": 0,
+        "oom_kills": 0,
+        "cpu_pressure_some_usec": 158730,
+        "memory_pressure_some_usec": 12
+      },
+      "remaining_groups": [],
+      "remaining_staging": []
+    }
+  ],
+  "resource_profiles": {
+    "revision": "f42e166b83583c61486ba446b2313bdf98a50c8b",
+    "historical_overlay_anchor_revision": "2582be950ed62a62da9264cb58723842b0152beb",
+    "kernel": "7.0.0-1020-azure",
+    "scope": "strict test-only authority/worker archive; production policy unchanged",
+    "over_limit_input_rejected_before_upload": true,
+    "trials": [
+      {
+        "fixture": "oom!",
+        "protocol": 2,
+        "expected_and_observed_status": "FAILED execution",
+        "submission_to_job_us": 10415,
+        "job_to_terminal_us": 103819,
+        "job_to_observed_reservation_recovery_us": 112933,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 91431,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 70,
+          "oom": 3,
+          "oom_kill": 6,
+          "oom_group_kill": 1,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 89126,
+          "user_usec": 12594,
+          "system_usec": 76532,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 1,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 0
+        },
+        "pids": {
+          "max": 0
+        },
+        "memory_peak_bytes": 167772160,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "worker_wrapper_exit": {
+          "elapsed_us": 40981,
+          "status": -1,
+          "signal": 9,
+          "output_bytes": 0
+        }
+      },
+      {
+        "fixture": "addr",
+        "protocol": 2,
+        "expected_and_observed_status": "FAILED execution",
+        "submission_to_job_us": 10029,
+        "job_to_terminal_us": 100208,
+        "job_to_observed_reservation_recovery_us": 100929,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 15625,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 6816,
+          "user_usec": 0,
+          "system_usec": 6816,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 0
+        },
+        "pids": {
+          "max": 0
+        },
+        "memory_peak_bytes": 1576960,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "worker_wrapper_exit": {
+          "elapsed_us": 15313,
+          "status": 1,
+          "signal": -1,
+          "output_bytes": 0
+        }
+      },
+      {
+        "fixture": "cpu!",
+        "protocol": 2,
+        "expected_and_observed_status": "FAILED execution",
+        "submission_to_job_us": 10155,
+        "job_to_terminal_us": 5092250,
+        "job_to_observed_reservation_recovery_us": 5095692,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 5045908,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 5007583,
+          "user_usec": 5000646,
+          "system_usec": 6937,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 51,
+          "nr_throttled": 50,
+          "throttled_usec": 9854791,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 0
+        },
+        "pids": {
+          "max": 0
+        },
+        "memory_peak_bytes": 1933312,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "supervisor_trigger": {
+          "kind": "cpu",
+          "elapsed_us": 4944933,
+          "cpu_at_check_us": 5003519
+        },
+        "cpu_budget_overshoot_us": 7583
+      },
+      {
+        "fixture": "pids",
+        "protocol": 2,
+        "expected_and_observed_status": "FAILED execution",
+        "submission_to_job_us": 10014,
+        "job_to_terminal_us": 105701,
+        "job_to_observed_reservation_recovery_us": 110910,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 20701,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 14644,
+          "user_usec": 3661,
+          "system_usec": 10983,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 0,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 1
+        },
+        "pids": {
+          "max": 1
+        },
+        "memory_peak_bytes": 4775936,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "worker_wrapper_exit": {
+          "elapsed_us": 20389,
+          "status": 1,
+          "signal": -1,
+          "output_bytes": 0
+        }
+      },
+      {
+        "fixture": "wall",
+        "protocol": 2,
+        "expected_and_observed_status": "FAILED execution",
+        "submission_to_job_us": 10059,
+        "job_to_terminal_us": 10087908,
+        "job_to_observed_reservation_recovery_us": 10095243,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 10053350,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 6264,
+          "user_usec": 0,
+          "system_usec": 6264,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 2,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 0
+        },
+        "pids": {
+          "max": 0
+        },
+        "memory_peak_bytes": 1159168,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "supervisor_trigger": {
+          "kind": "wall",
+          "elapsed_us": 10002645,
+          "cpu_at_check_us": 0
+        }
+      },
+      {
+        "fixture": "out!",
+        "protocol": 1,
+        "expected_and_observed_status": "FAILED",
+        "submission_to_job_us": 10063,
+        "job_to_terminal_us": 101640,
+        "job_to_observed_reservation_recovery_us": 110988,
+        "same_authority_peer_completed": true,
+        "group_age_at_drain_observation_us": 81715,
+        "memory_local": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        },
+        "cpu": {
+          "usage_usec": 6212,
+          "user_usec": 0,
+          "system_usec": 6212,
+          "nice_usec": 0,
+          "core_sched.force_idle_usec": 0,
+          "nr_periods": 1,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0
+        },
+        "pids_local": {
+          "max": 0
+        },
+        "pids": {
+          "max": 0
+        },
+        "memory_peak_bytes": 1187840,
+        "events": {
+          "populated": 0,
+          "frozen": 0
+        },
+        "kernel_readback": {
+          "memory_max_bytes": 167772160,
+          "memory_swap_max_bytes": 0,
+          "memory_oom_group": 1,
+          "max_tasks": 16,
+          "cpu_max_usec_period_usec": [
+            100000,
+            100000
+          ]
+        },
+        "worker_wrapper_exit": {
+          "elapsed_us": 81354,
+          "status": 153,
+          "signal": -1,
+          "output_bytes": 1024
+        }
+      }
+    ]
+  },
+  "lost_terminal": {
+    "revision": "f42e166b83583c61486ba446b2313bdf98a50c8b",
+    "test": "strict-craft-clis-lost-terminal",
+    "trials": [
+      {
+        "status": "PASS",
+        "client": "gridcraft",
+        "peer": "mailcraft",
+        "submission_attempts_before_peer": 1,
+        "finished_before_losing_reply": 1,
+        "admitted_before_peer": 1,
+        "peer_successes": 1,
+        "duplicate_executions_observed": 0,
+        "worker_groups_after_shutdown": 0,
+        "elapsed_seconds": 0.338
+      },
+      {
+        "status": "PASS",
+        "client": "mailcraft",
+        "peer": "gridcraft",
+        "submission_attempts_before_peer": 1,
+        "finished_before_losing_reply": 1,
+        "admitted_before_peer": 1,
+        "peer_successes": 1,
+        "duplicate_executions_observed": 0,
+        "worker_groups_after_shutdown": 0,
+        "elapsed_seconds": 0.337
+      }
+    ]
+  }
+}
