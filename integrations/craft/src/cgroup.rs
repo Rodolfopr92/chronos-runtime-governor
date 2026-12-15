@@ -252,4 +252,87 @@ mod tests {
         assert!(!stale_path.exists());
         drop(stale);
     }
+
+    #[test]
+    #[ignore = "requires a dedicated delegated cgroup v2 test service"]
+    fn kernel_enforces_small_process_group_budgets() {
+        use std::os::unix::process::ExitStatusExt;
+        let parent = std::env::var_os("CHRONOS_CGROUP_PARENT").unwrap();
+        let parent = validate_parent(Path::new(&parent)).unwrap();
+        assert_eq!(
+            parent.file_name().and_then(|name| name.to_str()),
+            Some("chronos-ci-sandbox.service"),
+            "refusing to run fault fixtures outside the dedicated unit"
+        );
+        let mut profile = crate::profiles::profile("csv");
+        // Standalone small test groups, not a change to the service policy.
+        profile.memory_max_mib = 24;
+        profile.cpu_millicores = 100;
+        profile.max_tasks = 3;
+        let fixtures = [
+            (
+                "oom",
+                "import mmap\nm = mmap.mmap(-1, 32*1024*1024)\nfor i in range(0, len(m), 4096): m[i] = 1\n",
+            ),
+            (
+                "cpu",
+                "import time\nend = time.process_time()+0.28\nwatch = time.monotonic()+6\nwhile time.process_time()<end and time.monotonic()<watch: pass\nassert time.process_time()>=end\n",
+            ),
+            (
+                "pids",
+                "import errno, subprocess\nchildren=[]\ntry:\n for _ in range(2): children.append(subprocess.Popen(['/usr/bin/sleep','4']))\n try: unexpected=subprocess.Popen(['/usr/bin/sleep','4'])\n except OSError as e: assert e.errno==errno.EAGAIN\n else:\n  children.append(unexpected)\n  raise AssertionError('task ceiling not enforced')\nfinally:\n for child in children: child.terminate()\n for child in children: child.wait(timeout=2)\n",
+            ),
+        ];
+        for (label, fixture) in fixtures {
+            let group = Group::create(&parent, profile).unwrap();
+            let path = group.path().to_owned();
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", "printf '%s' $$ > \"$1/cgroup.procs\" || exit 1; exec /usr/bin/python3 -I -c \"$2\"", "fixture"])
+                .arg(&path)
+                .arg(fixture)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                if Instant::now() >= deadline {
+                    drop(group);
+                    let _ = child.wait();
+                    panic!("bounded cgroup fixture timed out: {label}");
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            };
+            let observed = group.observation().unwrap();
+            match label {
+                "oom" => {
+                    assert_eq!(status.signal(), Some(9));
+                    assert!(observed.oom_kills.unwrap_or_default() > 0);
+                }
+                "cpu" => {
+                    assert!(status.success());
+                    assert!(observed.cpu_usec >= 250_000);
+                    assert!(observed.cpu_throttled_usec.unwrap_or_default() > 0);
+                }
+                "pids" => {
+                    assert!(status.success());
+                    let denied: u64 = fs::read_to_string(path.join("pids.events"))
+                        .unwrap()
+                        .lines()
+                        .find_map(|line| line.strip_prefix("max "))
+                        .unwrap()
+                        .parse()
+                        .unwrap();
+                    assert!(denied > 0);
+                    println!("cgroup fixture pids max_events={denied}");
+                }
+                _ => unreachable!(),
+            }
+            println!("cgroup fixture {label}: {observed:?}");
+            drop(group);
+            assert!(!path.exists());
+        }
+    }
 }

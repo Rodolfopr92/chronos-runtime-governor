@@ -10,6 +10,10 @@ on:
       - 'scripts/test_craft_sandbox.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'scripts/verify_rust_pin.sh'
+      - 'scripts/test_native_craft_soak.py'
+      - 'scripts/test_strict_worker_recovery.py'
       - 'scripts/prepare_craft_pilot.py'
       - 'scripts/test_craft_pilots.py'
       - '.github/workflows/craft-pilots.yml'
@@ -24,10 +28,14 @@ concurrency:
 jobs:
   native-cli-pilots:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap libssl-dev pkg-config
       - uses: actions/checkout@v5
         with:
@@ -47,9 +55,12 @@ jobs:
           python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
       - name: Build actual upstream CLI packages
         run: |
+          # The exact Chronos compiler applies to upstream overlays too.
+          export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' rust-toolchain.toml)"
+          bash scripts/verify_rust_pin.sh
           # Resolve the local SDK path once; retain and audit the upstream lock deltas.
-          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 > /tmp/gridcraft-meta.json
-          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 > /tmp/mailcraft-meta.json
+          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/gridcraft-meta.json
+          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > /tmp/mailcraft-meta.json
           python3 scripts/check_craft_pilot_lock.py upstream/gridcraft upstream/mailcraft
           cargo build --locked --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
           cargo build --locked --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
@@ -58,7 +69,39 @@ jobs:
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
             --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
             python3 "$PWD/scripts/test_craft_pilots.py" \
             "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
             "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
+      - name: Native CLI cancellation, Busy rejection, and explicit retry
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_strict_worker_recovery.py" --pilots \
+            "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
+            "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
+      - name: Progressive strict service soak (5, 30, 120, 600 seconds)
+        timeout-minutes: 17
+        run: |
+          mkdir -p "$RUNNER_TEMP/chronos-native-evidence"
+          for seconds in 5 30 120 600; do
+            sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+              --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+              --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+              --property=RuntimeMaxSec="$((seconds + 60))" --working-directory="$PWD" \
+              /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+              python3 "$PWD/scripts/test_native_craft_soak.py" \
+                "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
+                "$PWD/upstream/mailcraft/target/debug/mailcraft-cli" \
+                --seconds "$seconds" --output "$RUNNER_TEMP/chronos-native-evidence/soak-$seconds.json"
+          done
+      - name: Retain strict-service evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronos-strict-evidence
+          path: ${{ runner.temp }}/chronos-native-evidence/
+          if-no-files-found: ignore

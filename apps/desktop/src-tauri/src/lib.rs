@@ -283,6 +283,59 @@ fn request_shutdown(app: &tauri::AppHandle, state: &AppState, code: i32) {
     });
 }
 
+// Build-only verification fixture. Not compiled into ordinary desktop builds
+// and not exposed through IPC. The real window and governor shutdown path
+// still run unmodified.
+#[cfg(all(target_os = "linux", feature = "native-verification"))]
+fn start_native_verification(governor: Governor) {
+    let delay = match std::env::var("CHRONOS_VERIFY_DESKTOP").as_deref() {
+        Ok("active") => Duration::from_millis(700),
+        Ok("deadline") => Duration::from_secs(7),
+        _ => return,
+    };
+    tauri::async_runtime::spawn(async move {
+        let (started, running) = tokio::sync::oneshot::channel();
+        let Ok(active) = governor.submit_blocking(
+            WorkloadRequest::demo("native verification active", WorkloadClass::Heavy, 0),
+            move |token| -> ChronosResult<()> {
+                let _ = started.send(());
+                let until = std::time::Instant::now() + Duration::from_secs(35);
+                while !token.is_cancelled() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                if !token.is_cancelled() {
+                    return Err(ChronosError::WorkloadFailed("verification watchdog".into()));
+                }
+                std::thread::sleep(delay);
+                eprintln!("CHRONOS_QA_WORKER_RETURNED");
+                Err(ChronosError::Cancelled)
+            },
+        ) else {
+            return;
+        };
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(5), running).await,
+            Ok(Ok(()))
+        ) {
+            return;
+        }
+        let Ok(queued) = governor.submit_blocking(
+            WorkloadRequest::demo("native verification queued", WorkloadClass::Heavy, 0),
+            |_| {
+                eprintln!("CHRONOS_QA_QUEUED_EXECUTED");
+                Ok(())
+            },
+        ) else {
+            return;
+        };
+        let snapshot = governor.snapshot().await;
+        if snapshot.heavy.running == 1 && snapshot.heavy.queued == 1 {
+            eprintln!("CHRONOS_QA_ACTIVE_AND_QUEUED");
+        }
+        let _ = tokio::join!(active.wait(), queued.wait());
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::new().build())
@@ -299,6 +352,8 @@ pub fn run() {
             let runtime = tauri::async_runtime::handle();
             let sampler = SystemSampler::start_on(runtime.inner(), Duration::from_millis(750), 120);
             bridge_events(app.handle().clone(), governor.clone());
+            #[cfg(all(target_os = "linux", feature = "native-verification"))]
+            start_native_verification(governor.clone());
             app.manage(AppState {
                 governor,
                 health,

@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Operational failure of one disposable trusted test child; never a live worker."""
+from contextlib import ExitStack
+import argparse
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+BINS = ROOT / "integrations/craft/target/debug"
+CSV = b"a,b\n1,2\n"
+MAIL = b"Content-Type: text/plain\r\n\r\nhello"
+
+
+def until(fn, seconds=4):
+    over = time.monotonic() + seconds
+    while time.monotonic() < over:
+        result = fn()
+        if result:
+            return result
+        time.sleep(.01)
+    raise AssertionError("controlled strict fixture deadline")
+
+
+def session(stack, directory, role, action, body=b""):
+    stream = stack.enter_context(socket.socket(socket.AF_UNIX))
+    stream.settimeout(6)
+    stream.connect(str(directory / "service.sock"))
+    token = (directory / f"{role}.token").read_text().strip()
+    stream.sendall(f"CHRONOS/1 {role} {token} {action} {len(body)}\n".encode() + body)
+    return stream, stack.enter_context(stream.makefile("rb"))
+
+
+def monitor(directory, action):
+    with ExitStack() as stack:
+        _, reader = session(stack, directory, "chronos-monitor", action)
+        line = reader.readline(256).split()
+        assert line[0] == {"monitor": b"STATE", "admission": b"ADMISSION"}[action], line
+        if action == "monitor":
+            while reader.readline(256) != b"END\n":
+                if not reader.peek(1):
+                    raise AssertionError("incomplete monitor response")
+        return tuple(map(int, line[2:]))
+
+
+def open_group(stack, parent, marker):
+    def read_marker():
+        if not marker.exists():
+            return None
+        words = marker.read_text().split()
+        return words if len(words) == 3 else None
+
+    group, process, descendant = until(read_marker)
+    group = Path(group)
+    assert group.parent == parent and re.fullmatch(r"chronos-[0-9a-f]{32}", group.name)
+    pids = [int(process), int(descendant)]
+    assert all(pid > 1 for pid in pids) and len(set(pids)) == 2
+    assert set(pids).issubset(map(int, (group / "cgroup.procs").read_text().split()))
+    pidfds = [os.pidfd_open(pid) for pid in pids]
+    for fd in pidfds:
+        stack.callback(os.close, fd)
+    return group, pidfds
+
+
+def gone(group):
+    try:
+        return "populated 0" in (group / "cgroup.events").read_text()
+    except FileNotFoundError:
+        return True
+
+
+def job(reader):
+    start, ident = reader.readline(256).split()
+    assert start == b"JOB" and re.fullmatch(rb"[0-9a-f-]{36}", ident)
+    return ident
+
+
+def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None):
+    with tempfile.TemporaryDirectory(prefix="chronos-strict-recovery-") as scratch, ExitStack() as stack:
+        base = Path(scratch)
+        runtime = base / "runtime"
+        runtime.mkdir(mode=0o700)
+        fixture = base / "worker"
+        actual = shlex.quote(str(BINS / "chronos-craft-worker"))
+        state = shlex.quote(str(base))
+        fixture.write_text(
+            "#!/bin/sh\nset -eu\n"
+            f'if [ "$1" = --join-cgroup ] && [ "$4" = {operation} ] && [ ! -e {state}/allow-native ]; then\n'
+            f"  if /usr/bin/mkdir {state}/first 2>/dev/null; then marker={state}/first; "
+            f"else /usr/bin/mkdir {state}/second; marker={state}/second; fi\n"
+            '  printf "%s" "$$" > "$2/cgroup.procs"\n'
+            '  /usr/bin/sleep 30 & child=$!\n'
+            '  printf "%s %s %s\\n" "$2" "$$" "$child" > "$marker/ready"\n'
+            '  wait "$child"\n'
+            "fi\n"
+            f'exec {actual} "$1" "$2" {actual} "$4"\n'
+        )
+        fixture.chmod(0o700)
+        daemon = subprocess.Popen(
+            [str(BINS / "chronos-craft-service"), str(runtime), str(fixture), str(parent),
+             f"{failed_app}:{operation}", f"{peer_app}:{peer_op}",
+             f"qa-blocker:{operation}", "chronos-monitor:monitor"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        )
+        try:
+            assert select.select([daemon.stdout], [], [], 10)[0], "strict service startup timeout"
+            ready = daemon.stdout.readline(256).decode().strip()
+            assert ready.startswith("READY "), "strict service did not publish readiness"
+            directory = Path(ready.removeprefix("READY "))
+            assert directory.parent == runtime
+            body = CSV if operation == "csv" else MAIL
+            if pilot:
+                verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body)
+                return
+            _, first = session(stack, directory, failed_app, operation, body)
+            failed_job = job(first)
+            failing_group, failed_fds = open_group(stack, parent, base / "first/ready")
+            pending_blocker, second = session(stack, directory, "qa-blocker", operation, body)
+            blocker_job = job(second)
+            blocker_group, _ = open_group(stack, parent, base / "second/ready")
+            assert monitor(directory, "monitor")[:2] == (6, 128)
+            _, peer = session(stack, directory, peer_app, peer_op, MAIL if peer_op == "mail" else CSV)
+            until(lambda: monitor(directory, "admission")[0] == 1, seconds=1.4)
+            assert not gone(failing_group) and not gone(blocker_group)
+            signal.pidfd_send_signal(failed_fds[0], signal.SIGKILL)
+            assert first.readline(256).split() == [b"FAILED", failed_job]
+            assert first.readline(1) == b"", "duplicate terminal data"
+            peer_job = job(peer)
+            assert gone(failing_group) and not gone(blocker_group)
+            assert len(select.select(failed_fds, [], [], 0)[0]) == 2
+            expected = (b"csv 8 2 2 44" if peer_op == "csv"
+                        else f"mail {len(MAIL)} 1 5 0 0".encode())
+            assert peer.readline(256).strip() == b"OK " + peer_job + b" " + expected
+            assert peer.readline(1) == b"", "duplicate terminal data"
+            pending_blocker.sendall(b"C")
+            assert second.readline(256).split() == [b"CANCELLED", blocker_job]
+            until(lambda: monitor(directory, "monitor")[:2] == (8, 512))
+            assert monitor(directory, "monitor")[2:] == (1, 1, 1, 0)
+            assert monitor(directory, "admission")[0] == 0
+            assert gone(blocker_group)
+            print(f"{failed_app} fixture child died; {peer_app} passed on the same strict authority", flush=True)
+        finally:
+            daemon.stdin.close()
+            try:
+                assert daemon.wait(timeout=15) == 0
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait()
+                raise
+            assert not (runtime / "current").exists(), "discovery survived clean stop"
+            assert not list(parent.glob("chronos-*")), "worker cgroup survived clean stop"
+
+
+
+def verify_pilot(stack, parent, base, runtime, directory, pilot, operation, body):
+    document = base / ("synthetic.csv" if operation == "csv" else "synthetic.eml")
+    document.write_bytes(body)
+    command = [str(pilot), "chronos-profile", str(runtime), str(document)]
+    env = {key: value for key, value in os.environ.items() if key != "CHRONOS_PILOT_VERIFY_CANCEL"}
+    client = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env={**env, "CHRONOS_PILOT_VERIFY_CANCEL": "1"},
+    )
+    try:
+        assert select.select([client.stdout], [], [], 4)[0], "pilot admission deadline"
+        ident = job(client.stdout)
+        group, fds = open_group(stack, parent, base / "first/ready")
+        assert monitor(directory, "monitor")[:2] == (7, 320)
+        before = monitor(directory, "admission")
+        busy = subprocess.run(command, capture_output=True, timeout=4, env=env)
+        assert busy.returncode != 0 and b"Busy" in busy.stderr and b"JOB " not in busy.stdout
+        assert monitor(directory, "admission") == before
+        stdout, stderr = client.communicate(input=b"CANCEL\n", timeout=7)
+        assert client.returncode == 0, stderr
+        assert stdout.splitlines() == [b"CANCEL_REQUESTED Sent", b"CANCELLED " + ident], stdout
+        assert gone(group) and len(select.select(fds, [], [], 0)[0]) == 2
+        until(lambda: monitor(directory, "monitor")[:2] == (8, 512))
+        (base / "allow-native").touch()
+        retry = subprocess.run(command, capture_output=True, timeout=7, env=env, check=True)
+        lines = retry.stdout.splitlines()
+        assert len(lines) == 2 and lines[0].startswith(b"JOB ")
+        retry_id = lines[0][4:]
+        expected = b"csv 2 2" if operation == "csv" else b"mail 1 0"
+        assert retry_id != ident and lines[1] == b"OK " + retry_id + b" " + expected
+        assert monitor(directory, "monitor") == (8, 512, 1, 0, 1, 0)
+        assert monitor(directory, "admission")[1] == before[1] + 1
+        print(f"{pilot.name}: active cancellation acknowledged; Busy observed; one explicit retry succeeded",
+              flush=True)
+    finally:
+        if client.poll() is None:
+            client.kill()
+            client.communicate()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pilots", nargs=2, type=Path, metavar=("GRIDCRAFT", "MAILCRAFT"))
+    args = parser.parse_args()
+    parent = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
+    if parent.name != "chronos-ci-sandbox.service" or not (parent / "cgroup.controllers").is_file():
+        raise SystemExit("requires the dedicated delegated CHRONOS test unit")
+    if args.pilots:
+        exercise(parent, "gridcraft", "mailcraft", "csv", "mail", args.pilots[0].resolve(strict=True))
+        exercise(parent, "mailcraft", "gridcraft", "mail", "csv", args.pilots[1].resolve(strict=True))
+    else:
+        exercise(parent, "gridcraft", "mailcraft", "csv", "mail")
+        exercise(parent, "mailcraft", "gridcraft", "mail", "csv")
+
+
+if __name__ == "__main__":
+    main()

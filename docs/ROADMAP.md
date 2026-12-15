@@ -28,3 +28,7 @@
 - commercial billing;
 - user accounts;
 - pretending the browser simulation is a native governor.
+
+## Native rollout evidence
+
+See the [native verification plan](verification/FINAL_VERIFICATION_PLAN.md) and [acceptance report](verification/FINAL_ACCEPTANCE_REPORT.md) for test coverage and unresolved rollout gates. A green ordinary suite does not by itself qualify the strict service.

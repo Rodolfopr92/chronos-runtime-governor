@@ -48,3 +48,7 @@ python3 scripts/validate_repository.py
 On a suitable Linux runner follow the existing dedicated-unit procedures in `.github/workflows/ci.yml` and `.github/workflows/craft-pilots.yml`; do not bypass strict setup or substitute a less-isolated path. The previously green [CHRONOS CI run](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49416542246) and [pinned upstream CLI pilot](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49416542322) apply to the parent revision only.
 
 For release-grade measurement, record the commit, lockfiles, compiler, execution path, actual client pins, host constraints, workload, pass/fail counts, latency and whether the test used a real display or cgroups. Report blocked checks separately from failures.
+
+## Final native verification
+
+The [final native verification plan and evidence](verification/FINAL_VERIFICATION_PLAN.md) extend the VM round. Consult its execution matrix before transferring any historical result to a newer revision.

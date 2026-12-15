@@ -12,21 +12,26 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Install Tauri Linux prerequisites
         run: |
           sudo apt-get update
           sudo apt-get install -y             libwebkit2gtk-4.1-dev             libayatana-appindicator3-dev             librsvg2-dev             libxdo-dev             libssl-dev             xvfb xauth openbox xdotool
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
 
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      - name: Verify committed lockfiles did not change
+        run: git diff --exit-code -- Cargo.lock integrations/craft/Cargo.lock package-lock.json
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -36,11 +41,18 @@ jobs:
       - run: cargo build --locked -p chronos-desktop --features tauri/custom-protocol
       - name: Real native GUI startup and close
         run: xvfb-run -a python3 scripts/smoke_native_linux.py
+      - name: Native window close during active and queued work
+        run: |
+          cargo build --locked -p chronos-desktop --features tauri/custom-protocol,native-verification
+          xvfb-run -a python3 scripts/smoke_native_workloads.py
 
   frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
@@ -57,12 +69,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
       - run: cargo fmt --manifest-path integrations/craft/Cargo.toml --all --check
       - run: cargo clippy --locked --manifest-path integrations/craft/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path integrations/craft/Cargo.toml
+      - run: cargo test --locked --release --manifest-path integrations/craft/Cargo.toml
       - name: Compile and execute the native examples
         run: |
           cargo build --locked --manifest-path integrations/craft/Cargo.toml --examples
@@ -77,11 +92,15 @@ jobs:
 
   craft-sandbox:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
       - name: Compile sandbox integration test
         run: |
           cargo test --locked --manifest-path integrations/craft/Cargo.toml --test service --no-run --message-format=json > /tmp/chronos-test.jsonl || { cat /tmp/chronos-test.jsonl; exit 1; }
@@ -94,17 +113,26 @@ jobs:
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
             --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
-            /bin/bash -c '"$1" --ignored --nocapture && "$2" --ignored --nocapture kernel_policy_and_descendant_drain' _ \
+            /bin/bash -c '"$1" --ignored --nocapture && "$2" --ignored --nocapture cgroup::tests::kernel_' _ \
             "$(cat /tmp/chronos-test-path)" "$(cat /tmp/chronos-lib-path)"
       - name: Supervised active-worker crash recovery
         run: python3 scripts/test_supervised_crash.py
       - name: Build same-profile direct benchmark examples
         run: cargo build --locked --manifest-path integrations/craft/Cargo.toml --examples --bins
+      - name: Strict worker failure under cross-application contention
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_strict_worker_recovery.py"
       - name: Mixed application admission and measured kernel resources
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
             --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
             python3 "$PWD/scripts/benchmark_shared_craft.py"
 
@@ -112,12 +140,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and assert repository-pinned Rust
+        run: bash scripts/verify_rust_pin.sh --install
       - run: cargo fmt --all --check
       - run: cargo clippy --locked -p chronos-core --all-targets -- -D warnings
       - run: cargo test --locked -p chronos-core -p chronos-client
+      - run: cargo test --locked --release -p chronos-core -p chronos-client
+      - name: Observe actual per-process Linux address-space and CPU limits
+        run: python3 scripts/test_process_limits.py
+      - name: Real isolated SQLite ENOSPC and recovery
+        run: bash scripts/run_sqlite_enospc.sh
       - run: cargo clippy --locked -p chronos-client --all-targets -- -D warnings
       - run: cargo tree --locked -p chronos-client
       - run: cargo run --locked -p chronos-core --example workspace
