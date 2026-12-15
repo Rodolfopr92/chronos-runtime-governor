@@ -12,7 +12,8 @@ import time
 
 from test_strict_worker_recovery import BINS, CSV, MAIL, monitor
 
-ANCHOR = "                return stream.write_all(output.as_bytes());"
+# Keep the drop after releasing the finished lease and before sending any bytes.
+ANCHOR = "                let written = stream.write_all(output.as_bytes());"
 ATTEMPT_ANCHOR = "    if !words[4].bytes().all(|b| b.is_ascii_digit()) {"
 ATTEMPT = """    // Test-only observation of an authenticated submission before admission,
     // including attempts that would be rejected as busy.
