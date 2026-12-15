@@ -29,20 +29,20 @@ def until(fn, seconds=4):
     raise AssertionError("controlled strict fixture deadline")
 
 
-def session(stack, directory, role, action, body=b""):
+def session(stack, directory, role, action, body=b"", *, version=1):
     stream = stack.enter_context(socket.socket(socket.AF_UNIX))
     stream.settimeout(6)
     stream.connect(str(directory / "service.sock"))
     token = (directory / f"{role}.token").read_text().strip()
-    stream.sendall(f"CHRONOS/1 {role} {token} {action} {len(body)}\n".encode() + body)
+    stream.sendall(f"CHRONOS/{version} {role} {token} {action} {len(body)}\n".encode() + body)
     return stream, stack.enter_context(stream.makefile("rb"))
 
 
 def monitor(directory, action):
     with ExitStack() as stack:
-        _, reader = session(stack, directory, "chronos-monitor", action)
+        _, reader = session(stack, directory, "chronos-monitor", action, version=2)
         line = reader.readline(256).split()
-        assert line[0] == {"monitor": b"STATE", "admission": b"ADMISSION"}[action], line
+        assert line[:2] == [{"monitor": b"STATE", "admission": b"ADMISSION"}[action], b"2"], line
         if action == "monitor":
             while reader.readline(256) != b"END\n":
                 if not reader.peek(1):

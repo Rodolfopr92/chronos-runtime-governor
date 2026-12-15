@@ -9,3 +9,5 @@
 ## First hosted verification checkpoint
 
 [Strict job 152147133264](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49428497961/job/152147133264) at `3bd4fea188cabe7872838a0176692e5411a27486` passed the strict two-client protocol test and the small-group kernel checks. The original descendant test failed because both test cases ran concurrently against one delegated parent; its expected empty-group recovery encountered the new test’s live group. The job now runs those two tests serially within the dedicated unit. No assertion or resource limit was weakened. Exact-head re-verification remains required.
+
+[Strict job 152148090518](https://github.com/RodolfoPR92/chronos-runtime-governor/actions/runs/49428771317/job/152148090518), `24a5856`, passed both serialized cgroup tests, the existing real v1/v2 service test, and supervised authority restart. The new contention harness then sent a v1 admission-monitor request, which the service correctly rejected. The observer now explicitly uses v2 while the workload sessions still check the legacy wire behavior. No protocol acceptance or policy changed.
