@@ -18,6 +18,9 @@ on:
       - 'scripts/test_craft_pilots.py'
       - 'scripts/test_craft_lost_terminal.py'
       - '.github/workflows/ci.yml'
+      - 'scripts/test_craft_client_lifecycle.py'
+      - 'scripts/test_strict_profile_limits.py'
+      - 'scripts/test_craft_upload_enospc.py'
       - '.github/workflows/craft-pilots.yml'
 
 permissions:
@@ -56,6 +59,7 @@ jobs:
           python3 scripts/prepare_craft_pilot.py gridcraft upstream/gridcraft
           python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
       - name: Build actual upstream CLI packages
+        id: pilot_build
         run: |
           # The exact Chronos compiler applies to upstream overlays too.
           export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' rust-toolchain.toml)"
@@ -103,7 +107,54 @@ jobs:
             python3 "$PWD/scripts/test_craft_lost_terminal.py" run "$overlay/target/debug/chronos-craft-service" \
             "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" \
             "$PWD/upstream/mailcraft/target/debug/mailcraft-cli" "$RUNNER_TEMP/chronos-native-evidence/lost-terminal.json"
+      - name: Real client disconnect and rediscovery
+        if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
+        run: |
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --property=RuntimeMaxSec=120 --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_craft_client_lifecycle.py" \
+            "$PWD/upstream/gridcraft/target/debug/gridcraft-cli" "$PWD/upstream/mailcraft/target/debug/mailcraft-cli"
+      - name: Strict production-profile resource enforcement
+        if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          overlay="$(mktemp -d "$RUNNER_TEMP/chronos-resource-overlay.XXXXXX")"
+          trap 'rm -r -- "$overlay"' EXIT
+          git archive HEAD | tar -xf - -C "$overlay"
+          python3 scripts/test_strict_profile_limits.py prepare-overlay "$overlay"
+          CARGO_TARGET_DIR="$overlay/target" cargo build --locked \
+            --manifest-path "$overlay/integrations/craft/Cargo.toml" --bins
+          mkdir -p "$RUNNER_TEMP/chronos-native-evidence"
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --property=RuntimeMaxSec=100 --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_strict_profile_limits.py" run \
+            "$overlay/target/debug/chronos-craft-service" "$overlay/target/debug/chronos-craft-worker" \
+            "$RUNNER_TEMP/chronos-native-evidence/strict-profile-limits.json"
+      - name: Strict authority upload staging under real ENOSPC
+        if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/chronos-upload.XXXXXX")"
+          cleanup() {
+            if mountpoint -q -- "$mount_dir"; then sudo umount -- "$mount_dir"; fi
+            rmdir -- "$mount_dir"
+          }
+          trap cleanup EXIT
+          sudo mount -t tmpfs -o "size=4m,mode=0700,uid=$(id -u),gid=$(id -g),nodev,nosuid,noexec" \
+            chronos-upload-enospc "$mount_dir"
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --setenv="CHRONOS_UPLOAD_FULL_MOUNT=$mount_dir" --property=RuntimeMaxSec=65 \
+            --working-directory="$PWD" /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/scripts/test_craft_upload_enospc.py"
       - name: Progressive strict service soak (5, 30, 120, 600 seconds)
+        if: ${{ !cancelled() && steps.pilot_build.outcome == 'success' }}
         timeout-minutes: 17
         run: |
           mkdir -p "$RUNNER_TEMP/chronos-native-evidence"

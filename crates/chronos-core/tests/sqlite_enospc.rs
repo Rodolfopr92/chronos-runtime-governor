@@ -132,3 +132,72 @@ fn sqlite_wal_commit_recovers_after_real_enospc() {
     assert_eq!(count(&db, "recovery_probe"), 0);
     println!("sqlite_enospc mount_bytes={CAP} fixture_bytes={written} errno=28 sqlite=SQLITE_FULL baseline=1,1,240-after_retry=2,2,240 elapsed_ms={}", started.elapsed().as_millis());
 }
+
+#[test]
+#[ignore = "requires a dedicated disposable 4 MiB tmpfs"]
+fn sqlite_wal_checkpoint_recovers_after_real_enospc() {
+    let started = Instant::now();
+    let root = tempfile::tempdir_in(authorized_mount()).unwrap();
+    let service = HealthService::new(root.path());
+    service.initialize_demo().unwrap();
+    service.record_snapshot().unwrap();
+    let path = root.path().join("chronos-showcase.db");
+    let wal = root.path().join("chronos-showcase.db-wal");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA wal_autocheckpoint=0; CREATE TABLE checkpoint_probe (payload BLOB)")
+        .unwrap();
+    service.checkpoint_wal().unwrap();
+    let rows_before = rows(&db);
+    let size_before = fs::metadata(&path).unwrap().len();
+    let payload = vec![0x6a_u8; 256 * 1024];
+    db.execute("INSERT INTO checkpoint_probe VALUES (?)", [&payload])
+        .unwrap();
+    let wal_before = fs::metadata(&wal).unwrap().len();
+    assert_eq!(fs::metadata(&path).unwrap().len(), size_before);
+    assert!(wal_before >= payload.len() as u64);
+
+    let filler = root.path().join("capacity-fixture");
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&filler)
+        .unwrap();
+    let mut filled = None;
+    for page in 0..=CAP / PAGE {
+        if let Err(err) = file.write_all(&[0xa5; PAGE as usize]) {
+            assert_eq!(err.raw_os_error(), Some(28));
+            filled = Some(page * PAGE);
+            break;
+        }
+    }
+    drop(file);
+    let filled = filled.expect("bounded tmpfs did not produce ENOSPC");
+    assert!(matches!(
+        service.checkpoint_wal(),
+        Err(ChronosError::Storage(_))
+    ));
+    let err = db
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap_err();
+    assert!(matches!(err, Error::SqliteFailure(code, _) if code.code == ErrorCode::DiskFull));
+    assert!(fs::metadata(&wal).unwrap().len() > 0);
+    let read_payload = |conn: &Connection| -> Vec<u8> {
+        conn.query_row("SELECT payload FROM checkpoint_probe", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(read_payload(&db), payload);
+    assert_eq!(rows(&db), rows_before);
+
+    fs::remove_file(filler).unwrap();
+    service.checkpoint_wal().unwrap();
+    assert_eq!(fs::metadata(&wal).unwrap().len(), 0);
+    drop(db);
+    let reopened = Connection::open(&path).unwrap();
+    assert_eq!(read_payload(&reopened), payload);
+    assert_eq!(rows(&reopened), rows_before);
+    assert!(service.snapshot().unwrap().database.integrity_ok);
+    println!(
+        "sqlite_checkpoint_enospc mount_bytes={CAP} fixture_bytes={filled} errno=28 sqlite=SQLITE_FULL wal_before={wal_before} wal_after=0 elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
+}

@@ -80,3 +80,7 @@ npm run build
 ## Remaining boundaries
 
 No hard RSS/CPU enforcement or external process host. Blocking code may ignore cancellation forever; shutdown deadline reports false. A runtime may still drop arbitrary user-spawned child tasks outside the API contract. No desktop exit/drain orchestration, service protocol, browser authority, full editor integration, production storage soak, or security certification. Core tests execute on GitHub Linux; no GUI or other OS test implied. License and external libraries unchanged. All code is on draft branch. See latest PR CI for final revision rather than assuming earlier passes cover later changes.
+
+## Advanced R&D follow-up
+
+See [research program](research/RESEARCH_PROGRAM.md), [architectural decisions](research/ARCHITECTURAL_DECISIONS.md) and [the reconciled 2582be9 evidence](verification/baseline-2582be9.json). Earlier outcomes above are historical. No change to the application-neutral authority contract or production scheduler.

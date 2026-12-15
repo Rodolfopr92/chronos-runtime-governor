@@ -17,3 +17,4 @@ trap cleanup EXIT
 "${elevate[@]}" mount -t tmpfs -o "size=4m,mode=0700,uid=$(id -u),gid=$(id -g),nodev,nosuid,noexec" chronos-sqlite-enospc "$m"
 export CHRONOS_SQLITE_ENOSPC_MOUNT="$m"
 timeout --kill-after=5s 120s cargo test --locked -p chronos-core --test sqlite_enospc sqlite_wal_commit_recovers_after_real_enospc -- --exact --ignored --nocapture
+timeout --kill-after=5s 120s cargo test --locked -p chronos-core --test sqlite_enospc sqlite_wal_checkpoint_recovers_after_real_enospc -- --exact --ignored --nocapture

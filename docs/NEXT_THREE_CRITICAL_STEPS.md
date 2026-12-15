@@ -63,3 +63,7 @@ See [STEP2_CRAFT_CLIENT_INTEGRATION.md](STEP2_CRAFT_CLIENT_INTEGRATION.md). Step
 ## Step 3 first native increment
 
 See [STEP3_HETEROGENEOUS_GOVERNANCE.md](STEP3_HETEROGENEOUS_GOVERNANCE.md): original core bounded FIFO admission, typed policy/backend contracts, strict Linux limits and cgroup counters, real mixed benchmark (24 jobs) and portable backend map. Code d4d55ba passed 41 core +8 SDK tests and mixed delegated service benchmark, newer monitor mapping pending exact CI. Same conservative CSV/MIME policies retained; host overrides, actual heterogeneous media/GPU, portability, GUI adoption and independent security review remain open. No production release.
+
+## Advanced R&D follow-up
+
+See [research program](research/RESEARCH_PROGRAM.md), [architectural decisions](research/ARCHITECTURAL_DECISIONS.md) and [the reconciled 2582be9 evidence](verification/baseline-2582be9.json). Earlier outcomes above are historical. No change to the application-neutral authority contract or production scheduler.

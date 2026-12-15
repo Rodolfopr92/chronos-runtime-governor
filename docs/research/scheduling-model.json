@@ -1,0 +1,4047 @@
+{
+  "model": "chronos-workspace-admission-simulation",
+  "source_baseline": "2582be950ed62a62da9264cb58723842b0152beb",
+  "seed_hex": "4348524f4e4f53",
+  "tick_ms": 10,
+  "horizon_ticks": 12000,
+  "percentiles": [
+    50,
+    95,
+    99,
+    100
+  ],
+  "rows": [
+    {
+      "scenario": "equal",
+      "policy": "fifo",
+      "offered": 4887,
+      "completed": 699,
+      "within": 688,
+      "busy": 4188,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 183,
+      "admitted": 699,
+      "queue_age_max_ms": 1830,
+      "wait_ms": [
+        1590,
+        1750,
+        1800,
+        1830
+      ],
+      "execution_ms": [
+        350,
+        400,
+        410,
+        410
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 0,
+      "bypasses": 0,
+      "reserved_mib_util": 0.74996875,
+      "slot_util": 0.24998958333333332,
+      "jain_completed": 0.9999324004596769,
+      "jain_demand_normalized": 0.9997325492573478,
+      "jobs_per_sim_second": 5.733333333333333,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 58,
+          "within": 57,
+          "busy": 351,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 58,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1600,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 59,
+          "within": 58,
+          "busy": 357,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 183,
+          "admitted": 59,
+          "queue_age_max_ms": 1830,
+          "wait_ms": [
+            1590,
+            1760,
+            1830,
+            1830
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 58,
+          "within": 57,
+          "busy": 358,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 58,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1580,
+            1750,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 58,
+          "within": 57,
+          "busy": 351,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 178,
+          "admitted": 58,
+          "queue_age_max_ms": 1780,
+          "wait_ms": [
+            1600,
+            1750,
+            1780,
+            1780
+          ],
+          "execution_ms": [
+            360,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 58,
+          "within": 57,
+          "busy": 354,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 179,
+          "admitted": 58,
+          "queue_age_max_ms": 1790,
+          "wait_ms": [
+            1600,
+            1750,
+            1790,
+            1790
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 59,
+          "within": 58,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 180,
+          "admitted": 59,
+          "queue_age_max_ms": 1800,
+          "wait_ms": [
+            1580,
+            1750,
+            1800,
+            1800
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 58,
+          "within": 57,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 177,
+          "admitted": 58,
+          "queue_age_max_ms": 1770,
+          "wait_ms": [
+            1600,
+            1760,
+            1770,
+            1770
+          ],
+          "execution_ms": [
+            350,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 58,
+          "within": 58,
+          "busy": 341,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 178,
+          "admitted": 58,
+          "queue_age_max_ms": 1780,
+          "wait_ms": [
+            1590,
+            1760,
+            1780,
+            1780
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 58,
+          "within": 57,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 58,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1590,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 58,
+          "within": 57,
+          "busy": 346,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 58,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1580,
+            1790,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 58,
+          "within": 57,
+          "busy": 346,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 58,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1550,
+            1720,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 59,
+          "within": 58,
+          "busy": 343,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 59,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1550,
+            1730,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            350,
+            400,
+            400,
+            400
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "equal",
+      "policy": "bounded-skip",
+      "offered": 4887,
+      "completed": 699,
+      "within": 688,
+      "busy": 4188,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 183,
+      "admitted": 699,
+      "queue_age_max_ms": 1830,
+      "wait_ms": [
+        1590,
+        1750,
+        1800,
+        1830
+      ],
+      "execution_ms": [
+        350,
+        400,
+        410,
+        410
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 0,
+      "bypasses": 0,
+      "reserved_mib_util": 0.74996875,
+      "slot_util": 0.24998958333333332,
+      "jain_completed": 0.9999324004596769,
+      "jain_demand_normalized": 0.9997325492573478,
+      "jobs_per_sim_second": 5.733333333333333,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 58,
+          "within": 57,
+          "busy": 351,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 58,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1600,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 59,
+          "within": 58,
+          "busy": 357,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 183,
+          "admitted": 59,
+          "queue_age_max_ms": 1830,
+          "wait_ms": [
+            1590,
+            1760,
+            1830,
+            1830
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 58,
+          "within": 57,
+          "busy": 358,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 58,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1580,
+            1750,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 58,
+          "within": 57,
+          "busy": 351,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 178,
+          "admitted": 58,
+          "queue_age_max_ms": 1780,
+          "wait_ms": [
+            1600,
+            1750,
+            1780,
+            1780
+          ],
+          "execution_ms": [
+            360,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 58,
+          "within": 57,
+          "busy": 354,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 179,
+          "admitted": 58,
+          "queue_age_max_ms": 1790,
+          "wait_ms": [
+            1600,
+            1750,
+            1790,
+            1790
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 59,
+          "within": 58,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 180,
+          "admitted": 59,
+          "queue_age_max_ms": 1800,
+          "wait_ms": [
+            1580,
+            1750,
+            1800,
+            1800
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 58,
+          "within": 57,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 177,
+          "admitted": 58,
+          "queue_age_max_ms": 1770,
+          "wait_ms": [
+            1600,
+            1760,
+            1770,
+            1770
+          ],
+          "execution_ms": [
+            350,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 58,
+          "within": 58,
+          "busy": 341,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 178,
+          "admitted": 58,
+          "queue_age_max_ms": 1780,
+          "wait_ms": [
+            1590,
+            1760,
+            1780,
+            1780
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 58,
+          "within": 57,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 58,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1590,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 58,
+          "within": 57,
+          "busy": 346,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 58,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1580,
+            1790,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 58,
+          "within": 57,
+          "busy": 346,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 58,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1550,
+            1720,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 59,
+          "within": 58,
+          "busy": 343,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 59,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1550,
+            1730,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            350,
+            400,
+            400,
+            400
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "equal-slow",
+      "policy": "fifo",
+      "offered": 4887,
+      "completed": 692,
+      "within": 681,
+      "busy": 4195,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 187,
+      "admitted": 692,
+      "queue_age_max_ms": 1870,
+      "wait_ms": [
+        1510,
+        1750,
+        1820,
+        1870
+      ],
+      "execution_ms": [
+        350,
+        410,
+        410,
+        410
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 0,
+      "bypasses": 0,
+      "reserved_mib_util": 0.74996875,
+      "slot_util": 0.24998958333333332,
+      "jain_completed": 0.996075929792005,
+      "jain_demand_normalized": 0.9956248726160065,
+      "jobs_per_sim_second": 5.675,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 51,
+          "within": 50,
+          "busy": 358,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 51,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1440,
+            1710,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 59,
+          "within": 59,
+          "busy": 357,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 187,
+          "admitted": 59,
+          "queue_age_max_ms": 1870,
+          "wait_ms": [
+            1550,
+            1740,
+            1870,
+            1870
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 60,
+          "within": 59,
+          "busy": 356,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 60,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1500,
+            1780,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 59,
+          "within": 58,
+          "busy": 350,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 59,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1590,
+            1740,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 52,
+          "within": 51,
+          "busy": 360,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 174,
+          "admitted": 52,
+          "queue_age_max_ms": 1740,
+          "wait_ms": [
+            1450,
+            1680,
+            1740,
+            1740
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 59,
+          "within": 58,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 179,
+          "admitted": 59,
+          "queue_age_max_ms": 1790,
+          "wait_ms": [
+            1590,
+            1740,
+            1790,
+            1790
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 60,
+          "within": 59,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 180,
+          "admitted": 60,
+          "queue_age_max_ms": 1800,
+          "wait_ms": [
+            1520,
+            1750,
+            1800,
+            1800
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 61,
+          "within": 60,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 61,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1510,
+            1760,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 52,
+          "within": 51,
+          "busy": 353,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 52,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1430,
+            1660,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 60,
+          "within": 59,
+          "busy": 344,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 60,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1500,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 59,
+          "within": 58,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 187,
+          "admitted": 59,
+          "queue_age_max_ms": 1870,
+          "wait_ms": [
+            1550,
+            1850,
+            1870,
+            1870
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 60,
+          "within": 59,
+          "busy": 342,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 183,
+          "admitted": 60,
+          "queue_age_max_ms": 1830,
+          "wait_ms": [
+            1510,
+            1760,
+            1830,
+            1830
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "equal-slow",
+      "policy": "bounded-skip",
+      "offered": 4887,
+      "completed": 692,
+      "within": 681,
+      "busy": 4195,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 187,
+      "admitted": 692,
+      "queue_age_max_ms": 1870,
+      "wait_ms": [
+        1510,
+        1750,
+        1820,
+        1870
+      ],
+      "execution_ms": [
+        350,
+        410,
+        410,
+        410
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 0,
+      "bypasses": 0,
+      "reserved_mib_util": 0.74996875,
+      "slot_util": 0.24998958333333332,
+      "jain_completed": 0.996075929792005,
+      "jain_demand_normalized": 0.9956248726160065,
+      "jobs_per_sim_second": 5.675,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 51,
+          "within": 50,
+          "busy": 358,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 51,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1440,
+            1710,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 59,
+          "within": 59,
+          "busy": 357,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 187,
+          "admitted": 59,
+          "queue_age_max_ms": 1870,
+          "wait_ms": [
+            1550,
+            1740,
+            1870,
+            1870
+          ],
+          "execution_ms": [
+            340,
+            400,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 60,
+          "within": 59,
+          "busy": 356,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 60,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1500,
+            1780,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 59,
+          "within": 58,
+          "busy": 350,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 176,
+          "admitted": 59,
+          "queue_age_max_ms": 1760,
+          "wait_ms": [
+            1590,
+            1740,
+            1760,
+            1760
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 52,
+          "within": 51,
+          "busy": 360,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 174,
+          "admitted": 52,
+          "queue_age_max_ms": 1740,
+          "wait_ms": [
+            1450,
+            1680,
+            1740,
+            1740
+          ],
+          "execution_ms": [
+            340,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 59,
+          "within": 58,
+          "busy": 347,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 179,
+          "admitted": 59,
+          "queue_age_max_ms": 1790,
+          "wait_ms": [
+            1590,
+            1740,
+            1790,
+            1790
+          ],
+          "execution_ms": [
+            360,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 60,
+          "within": 59,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 180,
+          "admitted": 60,
+          "queue_age_max_ms": 1800,
+          "wait_ms": [
+            1520,
+            1750,
+            1800,
+            1800
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 61,
+          "within": 60,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 61,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1510,
+            1760,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 52,
+          "within": 51,
+          "busy": 353,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 182,
+          "admitted": 52,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            1430,
+            1660,
+            1820,
+            1820
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 60,
+          "within": 59,
+          "busy": 344,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 181,
+          "admitted": 60,
+          "queue_age_max_ms": 1810,
+          "wait_ms": [
+            1500,
+            1760,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 59,
+          "within": 58,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 187,
+          "admitted": 59,
+          "queue_age_max_ms": 1870,
+          "wait_ms": [
+            1550,
+            1850,
+            1870,
+            1870
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 60,
+          "within": 59,
+          "busy": 342,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 183,
+          "admitted": 60,
+          "queue_age_max_ms": 1830,
+          "wait_ms": [
+            1510,
+            1760,
+            1830,
+            1830
+          ],
+          "execution_ms": [
+            350,
+            410,
+            410,
+            410
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "mixed",
+      "policy": "fifo",
+      "offered": 4887,
+      "completed": 1277,
+      "within": 1265,
+      "busy": 3610,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 129,
+      "admitted": 1277,
+      "queue_age_max_ms": 1290,
+      "wait_ms": [
+        670,
+        940,
+        1060,
+        1290
+      ],
+      "execution_ms": [
+        210,
+        850,
+        910,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8825,
+      "bypasses": 0,
+      "reserved_mib_util": 0.902546875,
+      "slot_util": 0.4011354166666667,
+      "jain_completed": 0.9483084555886627,
+      "jain_demand_normalized": 0.948367823106627,
+      "jobs_per_sim_second": 10.541666666666666,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 75,
+          "within": 74,
+          "busy": 334,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 100,
+          "admitted": 75,
+          "queue_age_max_ms": 1000,
+          "wait_ms": [
+            670,
+            890,
+            1000,
+            1000
+          ],
+          "execution_ms": [
+            750,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 107,
+          "within": 106,
+          "busy": 309,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 129,
+          "admitted": 107,
+          "queue_age_max_ms": 1290,
+          "wait_ms": [
+            670,
+            980,
+            1050,
+            1290
+          ],
+          "execution_ms": [
+            270,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 138,
+          "within": 137,
+          "busy": 278,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 123,
+          "admitted": 138,
+          "queue_age_max_ms": 1230,
+          "wait_ms": [
+            630,
+            930,
+            1100,
+            1230
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 74,
+          "within": 73,
+          "busy": 335,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 98,
+          "admitted": 74,
+          "queue_age_max_ms": 980,
+          "wait_ms": [
+            710,
+            960,
+            980,
+            980
+          ],
+          "execution_ms": [
+            750,
+            890,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 110,
+          "within": 109,
+          "busy": 302,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 117,
+          "admitted": 110,
+          "queue_age_max_ms": 1170,
+          "wait_ms": [
+            690,
+            950,
+            1030,
+            1170
+          ],
+          "execution_ms": [
+            250,
+            360,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 131,
+          "within": 130,
+          "busy": 275,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 111,
+          "admitted": 131,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            670,
+            930,
+            1110,
+            1110
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 76,
+          "within": 75,
+          "busy": 329,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 108,
+          "admitted": 76,
+          "queue_age_max_ms": 1080,
+          "wait_ms": [
+            700,
+            910,
+            1080,
+            1080
+          ],
+          "execution_ms": [
+            760,
+            890,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 109,
+          "within": 108,
+          "busy": 290,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 106,
+          "admitted": 109,
+          "queue_age_max_ms": 1060,
+          "wait_ms": [
+            670,
+            960,
+            1040,
+            1060
+          ],
+          "execution_ms": [
+            280,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 137,
+          "within": 136,
+          "busy": 268,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 106,
+          "admitted": 137,
+          "queue_age_max_ms": 1060,
+          "wait_ms": [
+            640,
+            960,
+            1020,
+            1060
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 76,
+          "within": 75,
+          "busy": 328,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 107,
+          "admitted": 76,
+          "queue_age_max_ms": 1070,
+          "wait_ms": [
+            710,
+            930,
+            1070,
+            1070
+          ],
+          "execution_ms": [
+            730,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 109,
+          "within": 108,
+          "busy": 295,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 114,
+          "admitted": 109,
+          "queue_age_max_ms": 1140,
+          "wait_ms": [
+            660,
+            930,
+            1000,
+            1140
+          ],
+          "execution_ms": [
+            270,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 135,
+          "within": 134,
+          "busy": 267,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 100,
+          "admitted": 135,
+          "queue_age_max_ms": 1000,
+          "wait_ms": [
+            660,
+            870,
+            1000,
+            1000
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "mixed",
+      "policy": "bounded-skip",
+      "offered": 4887,
+      "completed": 1308,
+      "within": 1298,
+      "busy": 3579,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 117,
+      "admitted": 1308,
+      "queue_age_max_ms": 1170,
+      "wait_ms": [
+        640,
+        940,
+        1090,
+        1170
+      ],
+      "execution_ms": [
+        200,
+        850,
+        900,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8473,
+      "bypasses": 7,
+      "reserved_mib_util": 0.9146927083333334,
+      "slot_util": 0.40784375,
+      "jain_completed": 0.9430182782121204,
+      "jain_demand_normalized": 0.9431763283469603,
+      "jobs_per_sim_second": 10.816666666666666,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 76,
+          "within": 76,
+          "busy": 333,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 93,
+          "admitted": 76,
+          "queue_age_max_ms": 930,
+          "wait_ms": [
+            690,
+            910,
+            930,
+            930
+          ],
+          "execution_ms": [
+            740,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 110,
+          "within": 109,
+          "busy": 306,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 115,
+          "admitted": 110,
+          "queue_age_max_ms": 1150,
+          "wait_ms": [
+            630,
+            950,
+            1100,
+            1150
+          ],
+          "execution_ms": [
+            270,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 143,
+          "within": 142,
+          "busy": 273,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 110,
+          "admitted": 143,
+          "queue_age_max_ms": 1100,
+          "wait_ms": [
+            600,
+            940,
+            1040,
+            1100
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 76,
+          "within": 75,
+          "busy": 333,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 109,
+          "admitted": 76,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            670,
+            880,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            750,
+            900,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 111,
+          "within": 110,
+          "busy": 301,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 116,
+          "admitted": 111,
+          "queue_age_max_ms": 1160,
+          "wait_ms": [
+            640,
+            990,
+            1050,
+            1160
+          ],
+          "execution_ms": [
+            250,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 142,
+          "within": 141,
+          "busy": 264,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 107,
+          "admitted": 142,
+          "queue_age_max_ms": 1070,
+          "wait_ms": [
+            590,
+            910,
+            1050,
+            1070
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 77,
+          "within": 76,
+          "busy": 328,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 103,
+          "admitted": 77,
+          "queue_age_max_ms": 1030,
+          "wait_ms": [
+            640,
+            920,
+            1030,
+            1030
+          ],
+          "execution_ms": [
+            770,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 110,
+          "within": 109,
+          "busy": 289,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 111,
+          "admitted": 110,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            670,
+            950,
+            1110,
+            1110
+          ],
+          "execution_ms": [
+            290,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 143,
+          "within": 142,
+          "busy": 262,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 111,
+          "admitted": 143,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            600,
+            930,
+            1090,
+            1110
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 75,
+          "within": 74,
+          "busy": 329,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 96,
+          "admitted": 75,
+          "queue_age_max_ms": 960,
+          "wait_ms": [
+            670,
+            910,
+            960,
+            960
+          ],
+          "execution_ms": [
+            740,
+            900,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 108,
+          "within": 108,
+          "busy": 296,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 117,
+          "admitted": 108,
+          "queue_age_max_ms": 1170,
+          "wait_ms": [
+            660,
+            1010,
+            1100,
+            1170
+          ],
+          "execution_ms": [
+            260,
+            360,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 137,
+          "within": 136,
+          "busy": 265,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 116,
+          "admitted": 137,
+          "queue_age_max_ms": 1160,
+          "wait_ms": [
+            610,
+            960,
+            1090,
+            1160
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "burst-heavy-origin",
+      "policy": "fifo",
+      "offered": 10450,
+      "completed": 1242,
+      "within": 1231,
+      "busy": 9208,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 127,
+      "admitted": 1242,
+      "queue_age_max_ms": 1270,
+      "wait_ms": [
+        700,
+        970,
+        1090,
+        1270
+      ],
+      "execution_ms": [
+        220,
+        860,
+        910,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8842,
+      "bypasses": 0,
+      "reserved_mib_util": 0.904625,
+      "slot_util": 0.40040625,
+      "jain_completed": 0.9504533491892652,
+      "jain_demand_normalized": 0.8813339575641882,
+      "jobs_per_sim_second": 10.258333333333333,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 5956,
+          "completed": 77,
+          "within": 76,
+          "busy": 5879,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 122,
+          "admitted": 77,
+          "queue_age_max_ms": 1220,
+          "wait_ms": [
+            800,
+            1030,
+            1220,
+            1220
+          ],
+          "execution_ms": [
+            770,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 398,
+          "completed": 105,
+          "within": 104,
+          "busy": 293,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 116,
+          "admitted": 105,
+          "queue_age_max_ms": 1160,
+          "wait_ms": [
+            730,
+            950,
+            1010,
+            1160
+          ],
+          "execution_ms": [
+            280,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 397,
+          "completed": 130,
+          "within": 129,
+          "busy": 267,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 108,
+          "admitted": 130,
+          "queue_age_max_ms": 1080,
+          "wait_ms": [
+            670,
+            930,
+            990,
+            1080
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 414,
+          "completed": 74,
+          "within": 73,
+          "busy": 340,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 118,
+          "admitted": 74,
+          "queue_age_max_ms": 1180,
+          "wait_ms": [
+            720,
+            1010,
+            1180,
+            1180
+          ],
+          "execution_ms": [
+            750,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 411,
+          "completed": 104,
+          "within": 103,
+          "busy": 307,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 113,
+          "admitted": 104,
+          "queue_age_max_ms": 1130,
+          "wait_ms": [
+            710,
+            990,
+            1040,
+            1130
+          ],
+          "execution_ms": [
+            290,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 422,
+          "completed": 133,
+          "within": 132,
+          "busy": 289,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 109,
+          "admitted": 133,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            660,
+            960,
+            1080,
+            1090
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 412,
+          "completed": 74,
+          "within": 73,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 109,
+          "admitted": 74,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            710,
+            920,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            760,
+            890,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 411,
+          "completed": 104,
+          "within": 103,
+          "busy": 307,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 123,
+          "admitted": 104,
+          "queue_age_max_ms": 1230,
+          "wait_ms": [
+            700,
+            1040,
+            1220,
+            1230
+          ],
+          "execution_ms": [
+            280,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 413,
+          "completed": 135,
+          "within": 134,
+          "busy": 278,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 124,
+          "admitted": 135,
+          "queue_age_max_ms": 1240,
+          "wait_ms": [
+            650,
+            920,
+            1110,
+            1240
+          ],
+          "execution_ms": [
+            80,
+            130,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 407,
+          "completed": 74,
+          "within": 73,
+          "busy": 333,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 109,
+          "admitted": 74,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            680,
+            960,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            770,
+            920,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 411,
+          "completed": 102,
+          "within": 102,
+          "busy": 309,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 127,
+          "admitted": 102,
+          "queue_age_max_ms": 1270,
+          "wait_ms": [
+            720,
+            1030,
+            1100,
+            1270
+          ],
+          "execution_ms": [
+            290,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 398,
+          "completed": 130,
+          "within": 129,
+          "busy": 268,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 111,
+          "admitted": 130,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            670,
+            950,
+            1020,
+            1110
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "burst-heavy-origin",
+      "policy": "bounded-skip",
+      "offered": 10450,
+      "completed": 1244,
+      "within": 1233,
+      "busy": 9206,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 0,
+      "max_queued": 120,
+      "admitted": 1244,
+      "queue_age_max_ms": 1200,
+      "wait_ms": [
+        700,
+        980,
+        1100,
+        1200
+      ],
+      "execution_ms": [
+        210,
+        860,
+        910,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8836,
+      "bypasses": 4,
+      "reserved_mib_util": 0.902203125,
+      "slot_util": 0.3994479166666667,
+      "jain_completed": 0.950368322743742,
+      "jain_demand_normalized": 0.8809893748116329,
+      "jobs_per_sim_second": 10.275,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 5956,
+          "completed": 78,
+          "within": 77,
+          "busy": 5878,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 120,
+          "admitted": 78,
+          "queue_age_max_ms": 1200,
+          "wait_ms": [
+            760,
+            1070,
+            1200,
+            1200
+          ],
+          "execution_ms": [
+            780,
+            900,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 398,
+          "completed": 102,
+          "within": 102,
+          "busy": 296,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 114,
+          "admitted": 102,
+          "queue_age_max_ms": 1140,
+          "wait_ms": [
+            730,
+            1000,
+            1080,
+            1140
+          ],
+          "execution_ms": [
+            280,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 397,
+          "completed": 132,
+          "within": 131,
+          "busy": 265,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 112,
+          "admitted": 132,
+          "queue_age_max_ms": 1120,
+          "wait_ms": [
+            670,
+            1010,
+            1070,
+            1120
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 414,
+          "completed": 73,
+          "within": 72,
+          "busy": 341,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 104,
+          "admitted": 73,
+          "queue_age_max_ms": 1040,
+          "wait_ms": [
+            710,
+            970,
+            1040,
+            1040
+          ],
+          "execution_ms": [
+            760,
+            900,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 411,
+          "completed": 104,
+          "within": 103,
+          "busy": 307,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 104,
+          "admitted": 104,
+          "queue_age_max_ms": 1040,
+          "wait_ms": [
+            700,
+            1000,
+            1010,
+            1040
+          ],
+          "execution_ms": [
+            290,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 422,
+          "completed": 132,
+          "within": 131,
+          "busy": 290,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 97,
+          "admitted": 132,
+          "queue_age_max_ms": 970,
+          "wait_ms": [
+            680,
+            940,
+            960,
+            970
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 412,
+          "completed": 75,
+          "within": 74,
+          "busy": 337,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 112,
+          "admitted": 75,
+          "queue_age_max_ms": 1120,
+          "wait_ms": [
+            680,
+            1020,
+            1120,
+            1120
+          ],
+          "execution_ms": [
+            760,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 411,
+          "completed": 107,
+          "within": 106,
+          "busy": 304,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 110,
+          "admitted": 107,
+          "queue_age_max_ms": 1100,
+          "wait_ms": [
+            700,
+            950,
+            990,
+            1100
+          ],
+          "execution_ms": [
+            280,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 413,
+          "completed": 136,
+          "within": 135,
+          "busy": 277,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 111,
+          "admitted": 136,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            640,
+            950,
+            1050,
+            1110
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 407,
+          "completed": 73,
+          "within": 72,
+          "busy": 334,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 113,
+          "admitted": 73,
+          "queue_age_max_ms": 1130,
+          "wait_ms": [
+            720,
+            1000,
+            1130,
+            1130
+          ],
+          "execution_ms": [
+            740,
+            900,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 411,
+          "completed": 104,
+          "within": 103,
+          "busy": 307,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 116,
+          "admitted": 104,
+          "queue_age_max_ms": 1160,
+          "wait_ms": [
+            710,
+            1000,
+            1130,
+            1160
+          ],
+          "execution_ms": [
+            280,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 398,
+          "completed": 128,
+          "within": 127,
+          "busy": 270,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 0,
+          "max_queued": 113,
+          "admitted": 128,
+          "queue_age_max_ms": 1130,
+          "wait_ms": [
+            680,
+            950,
+            1110,
+            1130
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "idle-burst-cancel",
+      "policy": "fifo",
+      "offered": 4635,
+      "completed": 583,
+      "within": 583,
+      "busy": 3962,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 90,
+      "max_queued": 146,
+      "admitted": 583,
+      "queue_age_max_ms": 1460,
+      "wait_ms": [
+        590,
+        960,
+        1180,
+        1460
+      ],
+      "execution_ms": [
+        220,
+        860,
+        910,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 3667,
+      "bypasses": 0,
+      "reserved_mib_util": 0.43953125,
+      "slot_util": 0.19033333333333333,
+      "jain_completed": 0.9539619188755291,
+      "jain_demand_normalized": 0.9496200547897365,
+      "jobs_per_sim_second": 4.858333333333333,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 383,
+          "completed": 35,
+          "within": 35,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 3,
+          "max_queued": 94,
+          "admitted": 35,
+          "queue_age_max_ms": 940,
+          "wait_ms": [
+            530,
+            910,
+            940,
+            940
+          ],
+          "execution_ms": [
+            740,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 387,
+          "completed": 53,
+          "within": 53,
+          "busy": 328,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 6,
+          "max_queued": 124,
+          "admitted": 53,
+          "queue_age_max_ms": 1240,
+          "wait_ms": [
+            640,
+            1110,
+            1240,
+            1240
+          ],
+          "execution_ms": [
+            240,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 376,
+          "completed": 65,
+          "within": 65,
+          "busy": 304,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 7,
+          "max_queued": 118,
+          "admitted": 65,
+          "queue_age_max_ms": 1180,
+          "wait_ms": [
+            570,
+            980,
+            1180,
+            1180
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 382,
+          "completed": 40,
+          "within": 40,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 4,
+          "max_queued": 109,
+          "admitted": 40,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            640,
+            960,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            740,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 387,
+          "completed": 39,
+          "within": 39,
+          "busy": 343,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 5,
+          "max_queued": 101,
+          "admitted": 39,
+          "queue_age_max_ms": 1010,
+          "wait_ms": [
+            640,
+            930,
+            1010,
+            1010
+          ],
+          "execution_ms": [
+            270,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 374,
+          "completed": 62,
+          "within": 62,
+          "busy": 299,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 114,
+          "admitted": 62,
+          "queue_age_max_ms": 1140,
+          "wait_ms": [
+            560,
+            1030,
+            1140,
+            1140
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 398,
+          "completed": 38,
+          "within": 38,
+          "busy": 354,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 6,
+          "max_queued": 101,
+          "admitted": 38,
+          "queue_age_max_ms": 1010,
+          "wait_ms": [
+            670,
+            920,
+            1010,
+            1010
+          ],
+          "execution_ms": [
+            720,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 389,
+          "completed": 54,
+          "within": 54,
+          "busy": 330,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 5,
+          "max_queued": 128,
+          "admitted": 54,
+          "queue_age_max_ms": 1280,
+          "wait_ms": [
+            550,
+            1180,
+            1280,
+            1280
+          ],
+          "execution_ms": [
+            270,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 400,
+          "completed": 47,
+          "within": 47,
+          "busy": 348,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 5,
+          "max_queued": 107,
+          "admitted": 47,
+          "queue_age_max_ms": 1070,
+          "wait_ms": [
+            520,
+            900,
+            1070,
+            1070
+          ],
+          "execution_ms": [
+            80,
+            130,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 387,
+          "completed": 37,
+          "within": 37,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 12,
+          "max_queued": 111,
+          "admitted": 37,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            650,
+            1010,
+            1110,
+            1110
+          ],
+          "execution_ms": [
+            740,
+            920,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 387,
+          "completed": 48,
+          "within": 48,
+          "busy": 326,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 146,
+          "admitted": 48,
+          "queue_age_max_ms": 1460,
+          "wait_ms": [
+            560,
+            970,
+            1460,
+            1460
+          ],
+          "execution_ms": [
+            250,
+            360,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 385,
+          "completed": 65,
+          "within": 65,
+          "busy": 309,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 11,
+          "max_queued": 123,
+          "admitted": 65,
+          "queue_age_max_ms": 1230,
+          "wait_ms": [
+            570,
+            940,
+            1230,
+            1230
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "idle-burst-cancel",
+      "policy": "bounded-skip",
+      "offered": 4635,
+      "completed": 611,
+      "within": 611,
+      "busy": 3924,
+      "full": 0,
+      "timeout": 0,
+      "cancel": 100,
+      "max_queued": 128,
+      "admitted": 611,
+      "queue_age_max_ms": 1280,
+      "wait_ms": [
+        570,
+        950,
+        1120,
+        1280
+      ],
+      "execution_ms": [
+        210,
+        850,
+        910,
+        920
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 3466,
+      "bypasses": 45,
+      "reserved_mib_util": 0.4439739583333333,
+      "slot_util": 0.19527083333333334,
+      "jain_completed": 0.9344331641285956,
+      "jain_demand_normalized": 0.9290188138541728,
+      "jobs_per_sim_second": 5.091666666666667,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 383,
+          "completed": 35,
+          "within": 35,
+          "busy": 346,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 2,
+          "max_queued": 94,
+          "admitted": 35,
+          "queue_age_max_ms": 940,
+          "wait_ms": [
+            530,
+            910,
+            940,
+            940
+          ],
+          "execution_ms": [
+            750,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 387,
+          "completed": 54,
+          "within": 54,
+          "busy": 324,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 9,
+          "max_queued": 116,
+          "admitted": 54,
+          "queue_age_max_ms": 1160,
+          "wait_ms": [
+            570,
+            1110,
+            1160,
+            1160
+          ],
+          "execution_ms": [
+            250,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 376,
+          "completed": 74,
+          "within": 74,
+          "busy": 296,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 6,
+          "max_queued": 113,
+          "admitted": 74,
+          "queue_age_max_ms": 1130,
+          "wait_ms": [
+            490,
+            960,
+            1130,
+            1130
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 382,
+          "completed": 39,
+          "within": 39,
+          "busy": 339,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 4,
+          "max_queued": 109,
+          "admitted": 39,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            650,
+            1000,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            750,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 387,
+          "completed": 40,
+          "within": 40,
+          "busy": 340,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 7,
+          "max_queued": 101,
+          "admitted": 40,
+          "queue_age_max_ms": 1010,
+          "wait_ms": [
+            610,
+            930,
+            1010,
+            1010
+          ],
+          "execution_ms": [
+            270,
+            370,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 374,
+          "completed": 68,
+          "within": 68,
+          "busy": 293,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 103,
+          "admitted": 68,
+          "queue_age_max_ms": 1030,
+          "wait_ms": [
+            520,
+            910,
+            1030,
+            1030
+          ],
+          "execution_ms": [
+            90,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 398,
+          "completed": 38,
+          "within": 38,
+          "busy": 354,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 6,
+          "max_queued": 101,
+          "admitted": 38,
+          "queue_age_max_ms": 1010,
+          "wait_ms": [
+            680,
+            940,
+            1010,
+            1010
+          ],
+          "execution_ms": [
+            720,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 389,
+          "completed": 57,
+          "within": 57,
+          "busy": 327,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 5,
+          "max_queued": 128,
+          "admitted": 57,
+          "queue_age_max_ms": 1280,
+          "wait_ms": [
+            540,
+            1000,
+            1280,
+            1280
+          ],
+          "execution_ms": [
+            270,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 400,
+          "completed": 49,
+          "within": 49,
+          "busy": 345,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 6,
+          "max_queued": 102,
+          "admitted": 49,
+          "queue_age_max_ms": 1020,
+          "wait_ms": [
+            490,
+            950,
+            1020,
+            1020
+          ],
+          "execution_ms": [
+            80,
+            140,
+            140,
+            140
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 387,
+          "completed": 38,
+          "within": 38,
+          "busy": 338,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 11,
+          "max_queued": 111,
+          "admitted": 38,
+          "queue_age_max_ms": 1110,
+          "wait_ms": [
+            660,
+            1010,
+            1110,
+            1110
+          ],
+          "execution_ms": [
+            730,
+            920,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 387,
+          "completed": 47,
+          "within": 47,
+          "busy": 326,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 14,
+          "max_queued": 109,
+          "admitted": 47,
+          "queue_age_max_ms": 1090,
+          "wait_ms": [
+            600,
+            960,
+            1090,
+            1090
+          ],
+          "execution_ms": [
+            250,
+            380,
+            380,
+            380
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 385,
+          "completed": 72,
+          "within": 72,
+          "busy": 296,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 17,
+          "max_queued": 115,
+          "admitted": 72,
+          "queue_age_max_ms": 1150,
+          "wait_ms": [
+            490,
+            920,
+            1150,
+            1150
+          ],
+          "execution_ms": [
+            90,
+            130,
+            140,
+            140
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "mixed-overrun",
+      "policy": "fifo",
+      "offered": 4887,
+      "completed": 990,
+      "within": 982,
+      "busy": 3661,
+      "full": 0,
+      "timeout": 2,
+      "cancel": 234,
+      "max_queued": 200,
+      "admitted": 990,
+      "queue_age_max_ms": 2000,
+      "wait_ms": [
+        720,
+        1430,
+        1730,
+        1990
+      ],
+      "execution_ms": [
+        250,
+        910,
+        3600,
+        4560
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8449,
+      "bypasses": 0,
+      "reserved_mib_util": 0.8984583333333334,
+      "slot_util": 0.43871875,
+      "jain_completed": 0.9598472723218907,
+      "jain_demand_normalized": 0.9593183774885445,
+      "jobs_per_sim_second": 8.183333333333334,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 66,
+          "within": 66,
+          "busy": 324,
+          "full": 0,
+          "timeout": 1,
+          "cancel": 18,
+          "max_queued": 200,
+          "admitted": 66,
+          "queue_age_max_ms": 2000,
+          "wait_ms": [
+            740,
+            1640,
+            1950,
+            1950
+          ],
+          "execution_ms": [
+            700,
+            900,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 75,
+          "within": 74,
+          "busy": 321,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 20,
+          "max_queued": 170,
+          "admitted": 75,
+          "queue_age_max_ms": 1700,
+          "wait_ms": [
+            700,
+            1420,
+            1700,
+            1700
+          ],
+          "execution_ms": [
+            290,
+            3480,
+            4440,
+            4440
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 106,
+          "within": 105,
+          "busy": 281,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 29,
+          "max_queued": 179,
+          "admitted": 106,
+          "queue_age_max_ms": 1790,
+          "wait_ms": [
+            680,
+            1420,
+            1600,
+            1790
+          ],
+          "execution_ms": [
+            90,
+            480,
+            1200,
+            1560
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 66,
+          "within": 65,
+          "busy": 332,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 11,
+          "max_queued": 199,
+          "admitted": 66,
+          "queue_age_max_ms": 1990,
+          "wait_ms": [
+            770,
+            1450,
+            1990,
+            1990
+          ],
+          "execution_ms": [
+            740,
+            900,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 74,
+          "within": 73,
+          "busy": 319,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 19,
+          "max_queued": 167,
+          "admitted": 74,
+          "queue_age_max_ms": 1670,
+          "wait_ms": [
+            640,
+            1430,
+            1670,
+            1670
+          ],
+          "execution_ms": [
+            300,
+            3480,
+            4560,
+            4560
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 101,
+          "within": 101,
+          "busy": 278,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 27,
+          "max_queued": 187,
+          "admitted": 101,
+          "queue_age_max_ms": 1870,
+          "wait_ms": [
+            750,
+            1280,
+            1620,
+            1870
+          ],
+          "execution_ms": [
+            90,
+            140,
+            1680,
+            1680
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 65,
+          "within": 65,
+          "busy": 324,
+          "full": 0,
+          "timeout": 1,
+          "cancel": 15,
+          "max_queued": 200,
+          "admitted": 65,
+          "queue_age_max_ms": 2000,
+          "wait_ms": [
+            740,
+            1360,
+            1680,
+            1680
+          ],
+          "execution_ms": [
+            750,
+            900,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 88,
+          "within": 87,
+          "busy": 300,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 11,
+          "max_queued": 172,
+          "admitted": 88,
+          "queue_age_max_ms": 1720,
+          "wait_ms": [
+            700,
+            1380,
+            1720,
+            1720
+          ],
+          "execution_ms": [
+            290,
+            380,
+            3480,
+            3480
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 106,
+          "within": 105,
+          "busy": 279,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 20,
+          "max_queued": 185,
+          "admitted": 106,
+          "queue_age_max_ms": 1850,
+          "wait_ms": [
+            610,
+            1500,
+            1730,
+            1850
+          ],
+          "execution_ms": [
+            80,
+            840,
+            1440,
+            1560
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 66,
+          "within": 65,
+          "busy": 322,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 16,
+          "max_queued": 191,
+          "admitted": 66,
+          "queue_age_max_ms": 1910,
+          "wait_ms": [
+            710,
+            1700,
+            1910,
+            1910
+          ],
+          "execution_ms": [
+            740,
+            900,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 71,
+          "within": 71,
+          "busy": 310,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 23,
+          "max_queued": 164,
+          "admitted": 71,
+          "queue_age_max_ms": 1640,
+          "wait_ms": [
+            760,
+            1590,
+            1640,
+            1640
+          ],
+          "execution_ms": [
+            270,
+            3960,
+            4440,
+            4440
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 106,
+          "within": 105,
+          "busy": 271,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 25,
+          "max_queued": 182,
+          "admitted": 106,
+          "queue_age_max_ms": 1820,
+          "wait_ms": [
+            680,
+            1370,
+            1480,
+            1820
+          ],
+          "execution_ms": [
+            90,
+            360,
+            1560,
+            1560
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "mixed-overrun",
+      "policy": "bounded-skip",
+      "offered": 4887,
+      "completed": 1019,
+      "within": 1010,
+      "busy": 3661,
+      "full": 0,
+      "timeout": 2,
+      "cancel": 205,
+      "max_queued": 200,
+      "admitted": 1019,
+      "queue_age_max_ms": 2000,
+      "wait_ms": [
+        690,
+        1430,
+        1690,
+        1950
+      ],
+      "execution_ms": [
+        230,
+        910,
+        3840,
+        4560
+      ],
+      "peak_queue": 10,
+      "hol_ticks_10ms": 8243,
+      "bypasses": 28,
+      "reserved_mib_util": 0.9021666666666667,
+      "slot_util": 0.4431145833333333,
+      "jain_completed": 0.9553000846575117,
+      "jain_demand_normalized": 0.9546376364971336,
+      "jobs_per_sim_second": 8.416666666666666,
+      "per_application": [
+        {
+          "id": 0,
+          "offered": 409,
+          "completed": 63,
+          "within": 63,
+          "busy": 328,
+          "full": 0,
+          "timeout": 1,
+          "cancel": 17,
+          "max_queued": 200,
+          "admitted": 63,
+          "queue_age_max_ms": 2000,
+          "wait_ms": [
+            820,
+            1320,
+            1570,
+            1570
+          ],
+          "execution_ms": [
+            750,
+            900,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 1,
+          "offered": 416,
+          "completed": 77,
+          "within": 76,
+          "busy": 328,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 11,
+          "max_queued": 195,
+          "admitted": 77,
+          "queue_age_max_ms": 1950,
+          "wait_ms": [
+            660,
+            1350,
+            1950,
+            1950
+          ],
+          "execution_ms": [
+            280,
+            3840,
+            4440,
+            4440
+          ]
+        },
+        {
+          "id": 2,
+          "offered": 416,
+          "completed": 105,
+          "within": 104,
+          "busy": 283,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 28,
+          "max_queued": 168,
+          "admitted": 105,
+          "queue_age_max_ms": 1680,
+          "wait_ms": [
+            640,
+            1430,
+            1590,
+            1680
+          ],
+          "execution_ms": [
+            90,
+            840,
+            1440,
+            1560
+          ]
+        },
+        {
+          "id": 3,
+          "offered": 409,
+          "completed": 68,
+          "within": 67,
+          "busy": 327,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 14,
+          "max_queued": 172,
+          "admitted": 68,
+          "queue_age_max_ms": 1720,
+          "wait_ms": [
+            710,
+            1570,
+            1720,
+            1720
+          ],
+          "execution_ms": [
+            740,
+            910,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 4,
+          "offered": 412,
+          "completed": 79,
+          "within": 78,
+          "busy": 320,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 155,
+          "admitted": 79,
+          "queue_age_max_ms": 1550,
+          "wait_ms": [
+            710,
+            1320,
+            1550,
+            1550
+          ],
+          "execution_ms": [
+            270,
+            2880,
+            4560,
+            4560
+          ]
+        },
+        {
+          "id": 5,
+          "offered": 406,
+          "completed": 106,
+          "within": 106,
+          "busy": 273,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 27,
+          "max_queued": 170,
+          "admitted": 106,
+          "queue_age_max_ms": 1700,
+          "wait_ms": [
+            680,
+            1280,
+            1580,
+            1700
+          ],
+          "execution_ms": [
+            90,
+            360,
+            1080,
+            1680
+          ]
+        },
+        {
+          "id": 6,
+          "offered": 405,
+          "completed": 67,
+          "within": 66,
+          "busy": 325,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 170,
+          "admitted": 67,
+          "queue_age_max_ms": 1700,
+          "wait_ms": [
+            770,
+            1320,
+            1700,
+            1700
+          ],
+          "execution_ms": [
+            750,
+            890,
+            910,
+            910
+          ]
+        },
+        {
+          "id": 7,
+          "offered": 399,
+          "completed": 84,
+          "within": 83,
+          "busy": 302,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 13,
+          "max_queued": 169,
+          "admitted": 84,
+          "queue_age_max_ms": 1690,
+          "wait_ms": [
+            700,
+            1440,
+            1690,
+            1690
+          ],
+          "execution_ms": [
+            270,
+            380,
+            4200,
+            4200
+          ]
+        },
+        {
+          "id": 8,
+          "offered": 405,
+          "completed": 116,
+          "within": 115,
+          "busy": 274,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 15,
+          "max_queued": 172,
+          "admitted": 116,
+          "queue_age_max_ms": 1720,
+          "wait_ms": [
+            640,
+            1430,
+            1650,
+            1720
+          ],
+          "execution_ms": [
+            80,
+            840,
+            1320,
+            1440
+          ]
+        },
+        {
+          "id": 9,
+          "offered": 404,
+          "completed": 68,
+          "within": 67,
+          "busy": 322,
+          "full": 0,
+          "timeout": 1,
+          "cancel": 13,
+          "max_queued": 200,
+          "admitted": 68,
+          "queue_age_max_ms": 2000,
+          "wait_ms": [
+            680,
+            1500,
+            1810,
+            1810
+          ],
+          "execution_ms": [
+            710,
+            920,
+            920,
+            920
+          ]
+        },
+        {
+          "id": 10,
+          "offered": 404,
+          "completed": 77,
+          "within": 76,
+          "busy": 308,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 19,
+          "max_queued": 164,
+          "admitted": 77,
+          "queue_age_max_ms": 1640,
+          "wait_ms": [
+            680,
+            1480,
+            1640,
+            1640
+          ],
+          "execution_ms": [
+            260,
+            4080,
+            4560,
+            4560
+          ]
+        },
+        {
+          "id": 11,
+          "offered": 402,
+          "completed": 109,
+          "within": 109,
+          "busy": 271,
+          "full": 0,
+          "timeout": 0,
+          "cancel": 22,
+          "max_queued": 186,
+          "admitted": 109,
+          "queue_age_max_ms": 1860,
+          "wait_ms": [
+            650,
+            1460,
+            1760,
+            1860
+          ],
+          "execution_ms": [
+            90,
+            840,
+            1560,
+            1680
+          ]
+        }
+      ]
+    }
+  ]
+}
