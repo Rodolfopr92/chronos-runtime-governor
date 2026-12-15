@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   live-webview:
-    runs-on: ubuntu-latest
+    # Noble publishes the required WebKitGTK WebDriver package.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
