@@ -5,13 +5,15 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import subprocess
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 
-from test_strict_worker_recovery import BINS, CSV, monitor, session, until
+from test_strict_worker_recovery import BINS, CSV, job, monitor, session, until
+from test_strict_fifo_contention import thaw
 
 ROOT = Path(__file__).resolve().parents[1]
 OPEN = build_opener(ProxyHandler({}))
@@ -50,8 +52,8 @@ def panel_status(route, expected):
 @contextmanager
 def authority(root, cgroup):
     authority = subprocess.Popen(
-        [BINS / "chronos-craft-service", root, BINS / "chronos-craft-worker",
-         cgroup, "gridcraft:csv", "chronos-monitor:monitor"],
+        [BINS / "chronos-craft-service", root, Path(os.environ["CHRONOS_MONITOR_FIXTURE_WORKER"]),
+         cgroup, "gridcraft:csv", "queue-holder:csv", "queue-peer:csv", "chronos-monitor:monitor"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     )
     try:
@@ -80,6 +82,54 @@ def profile(generation):
         assert start == b"JOB"
         assert reader.readline(256).strip() == b"OK " + ident + b" csv 8 2 2 44"
 
+
+
+def verify_live_queue(route, generation, cgroup):
+    # Holder delays are compiled only into the disposable fixture binary.
+    # The authority, cgroup policy, and WebView are production builds.
+    with ExitStack() as stack:
+        seen = set()
+        held = []
+        for app, body in [("gridcraft", b"X,b\n1,2\n"), ("queue-holder", b"Y,b\n1,2\n")]:
+            _, reader = session(stack, generation, app, "csv", body)
+            ident = job(reader)
+            group, = until(lambda: set(cgroup.glob("chronos-*")) - seen, seconds=.8)
+            assert group.parent == cgroup
+            seen.add(group)
+            until(lambda: "populated 1" in (group / "cgroup.events").read_text(), seconds=.6)
+            stack.callback(thaw, group)
+            (group / "cgroup.freeze").write_text("1")
+            until(lambda: "frozen 1" in (group / "cgroup.events").read_text(), seconds=.6)
+            held.append((group, reader, ident))
+        # Wait for a fresh UI poll so we can submit just before the next one;
+        # the runtime's admission deadline remains unchanged at two seconds.
+        panel_status(route, "6 global slots")
+        time.sleep(0.8)
+        _, queued = session(stack, generation, "queue-peer", "csv", CSV)
+        until(lambda: monitor(generation, "admission")[0] == 1, seconds=.5)
+        panel_status(route, "1 waiting for admission")
+        for group, _, _ in held:
+            thaw(group)
+        queued_id = job(queued)
+        assert queued.readline(256).strip() == b"OK " + queued_id + b" csv 8 2 2 44"
+        for _, reader, ident in held:
+            assert reader.readline(256).strip() == b"OK " + ident + b" csv 8 2 2 44"
+        panel_status(route, "0 waiting for admission")
+        panel_status(route, "4 completed")
+        assert monitor(generation, "monitor") == (8, 512, 4, 0, 0, 0)
+
+
+def verify_stale_recovery(route, service):
+    # Pause only this disposable authority to stall a real monitor poll.
+    # There are no running jobs here, and SIGCONT is unconditional.
+    assert service.poll() is None
+    service.send_signal(signal.SIGSTOP)
+    try:
+        panel_status(route, "Stale observation")
+    finally:
+        service.send_signal(signal.SIGCONT)
+    panel_status(route, "Recent observation")
+    panel_status(route, "4 completed")
 
 def main():
     cgroup = Path(os.environ["CHRONOS_CGROUP_PARENT"]).resolve(strict=True)
@@ -115,6 +165,8 @@ def main():
             profile(first_generation)
             panel_status(route, "1 completed")
             assert monitor(first_generation, "monitor") == (8, 512, 1, 0, 0, 0)
+            verify_live_queue(route, first_generation, cgroup)
+            verify_stale_recovery(route, first_service)
             first.close()
             assert first_service.returncode == 0
             panel_status(route, "Shared service unavailable or monitor not authorized.")
@@ -128,7 +180,7 @@ def main():
                 assert replacement.poll() is None
                 profile(generation)
                 assert monitor(generation, "monitor") == (8, 512, 1, 0, 0, 0)
-            print(f"native_monitor live_counts=1 outage=1 rotated=1 reset=1 "
+            print(f"native_monitor live_counts=1 queue=1 stale=1 outage=1 rotated=1 reset=1 "
                   f"authority_survives_desktop=1 elapsed_seconds={time.monotonic()-timestamp:.3f}")
         finally:
             try:

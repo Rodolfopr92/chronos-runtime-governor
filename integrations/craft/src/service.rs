@@ -60,6 +60,19 @@ pub struct LocalService {
     _discovery: Discovery,
 }
 
+// POLLHUP represents full peer shutdown on the local Unix stream. A
+// write-half-close keeps the peer able to receive and is not abandonment.
+fn peer_hung_up(stream: &UnixStream) -> io::Result<bool> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(stream, PollFlags::empty())];
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&zero)).map_err(io::Error::from)?;
+    Ok(fds[0].revents().contains(PollFlags::HUP))
+}
+
 fn other(message: &str) -> io::Error {
     io::Error::other(message.to_owned())
 }
@@ -502,12 +515,29 @@ fn session(
     }
     // At most two seconds in the workspace FIFO, before job registration.
     // The existing per-session lease bounds staged inputs while waiting.
-    let job = match runtime.block_on(client.host.submit_fair(
-        operation,
-        file,
-        Duration::from_secs(2),
-        stop,
-    )) {
+    let admitted = runtime.block_on(async {
+        let disconnected = async {
+            loop {
+                if peer_hung_up(&stream)? {
+                    return Ok::<(), io::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            result = disconnected => result.map(|()| None),
+            result = client.host.submit_fair(operation, file, Duration::from_secs(2), stop) => {
+                Ok(Some(result))
+            },
+        }
+    })?;
+    // Dropping the admission future removes its FIFO waiter synchronously.
+    // This does not resolve a close the server has not observed yet.
+    let Some(admitted) = admitted else {
+        return Ok(());
+    };
+    let job = match admitted {
         Ok(job) => job,
         Err(chronos_core::ChronosError::Cancelled) => return stream.write_all(b"ERR shutdown\n"),
         Err(_) => return stream.write_all(b"ERR admission\n"),
@@ -523,6 +553,7 @@ fn session(
     });
     let deadline = Instant::now() + SESSION_TIMEOUT;
     let mut controls = 0;
+    let mut peer_write_closed = false;
     loop {
         if stop.is_cancelled() || Instant::now() >= deadline {
             return stream.write_all(b"ERR deadline\n");
@@ -579,9 +610,17 @@ fn session(
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
+        if peer_write_closed {
+            if peer_hung_up(&stream)? {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        }
         let mut command = [0u8];
         match stream.read(&mut command) {
-            Ok(0) => return Ok(()),
+            Ok(0) if peer_hung_up(&stream)? => return Ok(()),
+            Ok(0) => peer_write_closed = true,
             Ok(_) if controls >= MAX_CONTROLS => return stream.write_all(b"ERR control-limit\n"),
             Ok(_) if command[0] == b'C' => {
                 controls += 1;

@@ -50,6 +50,7 @@ def main():
     for name in ("a", "b", "grid_cli", "mail_cli", "output"):
         parser.add_argument(name, type=lambda p: Path(p).resolve())
     parser.add_argument("--seconds", choices=(30, 120), type=int, default=30)
+    parser.add_argument("--profile", choices=("debug", "release"), default="debug")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=False)
     roots = {label: getattr(args, label) for label in ("a", "b")}
@@ -59,7 +60,13 @@ def main():
     runner_digest = digest(script)
     binaries = {app: getattr(args, key) for app, key in zip(APPS, ("grid_cli", "mail_cli"))}
     cli_digests = {app: digest(path) for app, path in binaries.items()}
-    report = {"revision": heads, "sequence": ORDER, "seconds_per_run": args.seconds,
+    authority_digests = {
+        label: {name: digest(root / "integrations/craft/target" / args.profile / name)
+                for name in ("chronos-craft-service", "chronos-craft-worker")}
+        for label, root in roots.items()
+    }
+    report = {"cargo_profile": args.profile, "authority_binaries_sha256": authority_digests,
+              "revision": heads, "sequence": ORDER, "seconds_per_run": args.seconds,
               "same_cli_binaries_sha256": cli_digests, "reference_workload_sha256": runner_digest,
               "kernel": os.uname().release, "machine": os.uname().machine,
               "available_logical_cpus": len(os.sched_getaffinity(0)), "runs": [],
@@ -76,7 +83,8 @@ def main():
                 raise ValueError("both checkouts must use this identical workload script")
             out = args.output / f"{index + 1}-{label}.json"
             subprocess.run(["python3", str(local_script), *map(str, binaries.values()),
-                            "--seconds", str(args.seconds), "--output", str(out)],
+                            "--seconds", str(args.seconds), "--output", str(out),
+                            "--bins", str(root / "integrations/craft/target" / args.profile)],
                            cwd=root, check=True, timeout=args.seconds + 60)
             observed = json.loads(out.read_text())
             if observed["git_head"] != heads[label]:

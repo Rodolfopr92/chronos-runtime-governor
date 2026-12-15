@@ -200,7 +200,7 @@ def soak(options, report):
         offset = 0
         failure = None
         with subprocess.Popen(
-            [str(BINS / "chronos-craft-service"), str(parent), str(BINS / "chronos-craft-worker"),
+            [str(options.bins / "chronos-craft-service"), str(parent), str(options.bins / "chronos-craft-worker"),
              str(cgroup), "gridcraft:csv", "mailcraft:mail", "chronos-monitor:monitor"],
             stdin=subprocess.PIPE, stdout=stdout, stderr=diagnostics,
             env={**os.environ, "CHRONOS_RESOURCE_TELEMETRY": "1", "TMPDIR": str(staging)},
@@ -351,6 +351,7 @@ def main():
     parser.add_argument("mail_cli", type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument("--seconds", type=int, required=True, choices=(5, 30, 120, 600))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--bins", type=lambda p: Path(p).resolve(strict=True), default=BINS)
     options = parser.parse_args()
     report = {"git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "kernel_release": os.uname().release, "machine": os.uname().machine,

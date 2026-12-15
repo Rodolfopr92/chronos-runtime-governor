@@ -1,0 +1,88 @@
+name: CHRONOS optimized matched latency
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/matched-latency.yml'
+      - 'scripts/experiments/phase_f_matched_latency.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: chronos-matched-latency-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  optimized-ABBA:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 47ed8aae66aaa69b81c7e549710682fe6ac6cb2f
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/gridcraft
+          ref: 0a7149122223aeceef92076189c9a6ab55c7f03b
+          path: candidate/upstream/gridcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: UCSLabs/mailcraft
+          ref: 1f3717f707395379d699bc4a6cd979c43e7e05d6
+          path: candidate/upstream/mailcraft
+          persist-credentials: false
+      - name: Install existing native prerequisites and assert exact compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap libssl-dev pkg-config
+          (cd candidate && bash scripts/verify_rust_pin.sh --install)
+          cmp baseline/rust-toolchain.toml candidate/rust-toolchain.toml
+      - name: Build two optimized authorities and one shared optimized CLI pair
+        run: |
+          export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\([0-9][0-9.]*\)"$/\1/p' candidate/rust-toolchain.toml)"
+          for tree in baseline candidate; do
+            (cd "$tree" && bash scripts/verify_rust_pin.sh && cargo build --locked --release --manifest-path integrations/craft/Cargo.toml --bins)
+            git -C "$tree" diff --exit-code -- Cargo.lock integrations/craft/Cargo.lock
+          done
+          cd candidate
+          python3 scripts/prepare_craft_pilot.py gridcraft upstream/gridcraft
+          python3 scripts/prepare_craft_pilot.py mailcraft upstream/mailcraft
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo metadata --manifest-path upstream/gridcraft/Cargo.toml --format-version 1 --filter-platform "$host" >/dev/null
+          cargo metadata --manifest-path upstream/mailcraft/Cargo.toml --format-version 1 --filter-platform "$host" >/dev/null
+          python3 scripts/check_craft_pilot_lock.py upstream/gridcraft upstream/mailcraft
+          cargo build --locked --release --manifest-path upstream/gridcraft/Cargo.toml -p gridcraft-cli
+          cargo build --locked --release --manifest-path upstream/mailcraft/Cargo.toml -p mailcraft-cli
+      - name: Record hosted metadata and run bounded A-B-B-A strict comparison
+        timeout-minutes: 8
+        run: |
+          mkdir evidence
+          { uname -a; lscpu; free -b; (cd candidate && rustc -vV); bwrap --version; } > evidence/runner.txt
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ImageOS" "$ImageVersion" >> evidence/runner.txt
+          # Bind the same measurement harness to both checkouts after building.
+          # Only the harness is copied; baseline service and worker are unchanged.
+          cp candidate/scripts/test_native_craft_soak.py baseline/scripts/test_native_craft_soak.py
+          sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
+            --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
+            --property=MemoryMax=640M --property=MemorySwapMax=0 --property=TasksMax=96 --property=CPUQuota=200% \
+            --working-directory="$PWD" /bin/bash "$PWD/candidate/scripts/test_craft_sandbox.sh" \
+            python3 "$PWD/candidate/scripts/experiments/phase_f_matched_latency.py" \
+            "$PWD/baseline" "$PWD/candidate" \
+            "$PWD/candidate/upstream/gridcraft/target/release/gridcraft-cli" \
+            "$PWD/candidate/upstream/mailcraft/target/release/mailcraft-cli" \
+            "$PWD/evidence/matched" --profile release --seconds 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chronos-optimized-matched-latency-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 14

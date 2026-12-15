@@ -358,6 +358,13 @@ fn run_worker(
             if !status.success() {
                 return Err(failed("limited worker failed"));
             }
+            let observed_before_deadline = start.elapsed() < wall_time;
+            let final_cpu = group.map(Group::finish).transpose();
+            accept_completed(
+                observed_before_deadline,
+                final_cpu,
+                profile.cpu_time_ms * 1000,
+            )?;
             break;
         }
         if token.is_cancelled() {
@@ -376,7 +383,6 @@ fn run_worker(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    drop(group);
     output
         .rewind()
         .map_err(|_| failed("cannot rewind worker output"))?;
@@ -389,6 +395,25 @@ fn run_worker(
         return Err(failed("worker output too large"));
     }
     Ok(response)
+}
+
+/// A successful exit is only a candidate result. The observation time is
+/// conservative: waitpid reports status, not an authoritative exit timestamp.
+fn accept_completed(
+    observed_before_deadline: bool,
+    final_cpu: std::io::Result<Option<u64>>,
+    cpu_budget_usec: u64,
+) -> ChronosResult<()> {
+    if final_cpu
+        .map_err(|_| failed("worker final CPU accounting unavailable"))?
+        .is_some_and(|usage| usage >= cpu_budget_usec)
+    {
+        return Err(ChronosError::WorkerCpuBudgetExceeded);
+    }
+    if !observed_before_deadline {
+        return Err(ChronosError::WorkerWallDeadlineExceeded);
+    }
+    Ok(())
 }
 
 fn limits(command: &mut Command, profile: ResourceProfile) -> &mut Command {
@@ -462,6 +487,25 @@ pub fn launch_sandbox(group: &Path, executable: &Path, mode: &str) -> std::io::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_worker_requires_known_strict_budget_and_timely_observation() {
+        let budget = 5_000_000;
+        assert!(accept_completed(true, Ok(Some(budget - 1)), budget).is_ok());
+        assert!(matches!(
+            accept_completed(true, Ok(Some(budget)), budget),
+            Err(ChronosError::WorkerCpuBudgetExceeded)
+        ));
+        assert!(matches!(
+            accept_completed(false, Ok(Some(10)), budget),
+            Err(ChronosError::WorkerWallDeadlineExceeded)
+        ));
+        assert!(matches!(
+            accept_completed(true, Err(std::io::ErrorKind::NotFound.into()), budget),
+            Err(ChronosError::WorkloadFailed(message)) if message == "worker final CPU accounting unavailable"
+        ));
+        assert!(accept_completed(true, Ok(None), budget).is_ok());
+    }
 
     #[test]
     fn deadline_kills_and_reaps_trusted_single_child() {

@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-from test_strict_worker_recovery import BINS, CSV, MAIL, monitor, session
+from test_strict_worker_recovery import BINS, CSV, MAIL, monitor, session, until
 
 CAPACITY = 4 * 1024 * 1024
 
@@ -87,6 +87,30 @@ def main():
             assert not list(parent.glob("chronos-*"))
             page = os.statvfs(mount).f_frsize
             assert page == 4096 and len(CSV) < page
+            # A multi-chunk V2 upload with exactly one free page: its first
+            # page can be staged; the rest must hit a real quota limit.
+            os.truncate(filler, written - page)
+            assert os.statvfs(mount).f_bavail == 1
+            with socket.socket(socket.AF_UNIX) as peer:
+                peer.settimeout(5)
+                peer.connect(str(directory / "service.sock"))
+                peer.sendall(f"CHRONOS/2 gridcraft {token} csv {len(body)}\n".encode())
+                with peer.makefile("rb") as reply:
+                    assert reply.readline(256) == b"READY\n"
+                    peer.sendall(body[:page])
+                    until(lambda: os.statvfs(mount).f_bavail == 0, seconds=1)
+                    try:
+                        peer.sendall(body[page:2 * page])
+                    except (BrokenPipeError, ConnectionResetError):
+                        # The SDK socketpair regression independently checks
+                        # this exact write race. Read the server frame regardless.
+                        pass
+                    assert reply.readline(256) == b"ERR storage-full\n"
+            assert monitor(directory, "monitor") == before
+            assert monitor(directory, "admission") == admission
+            assert os.statvfs(mount).f_bavail == 1
+            print("strict_storage multichunk=storage-full first_page_written=1 admissions=0")
+
             for pages, phase in [(1, "worker-input"), (2, "worker-output")]:
                 os.truncate(filler, written - pages * page)
                 assert os.statvfs(mount).f_bavail == pages

@@ -70,7 +70,7 @@ def overlay(root):
          '                    status.code().unwrap_or(-1), status.signal().unwrap_or(-1), output.metadata().map(|m| m.len()).unwrap_or(u64::MAX));\n'),
     ])
     modify(src / "cgroup.rs", [
-        ('                    if let Err(error) = fs::remove_dir(&self.path) {',
+        ('                    let removal = fs::remove_dir(&self.path);',
          '                    let raw = |name| fs::read_to_string(self.path.join(name))\n'
          '                        .unwrap_or_else(|_| "unavailable".into()).replace(\'\\n\', ",");\n'
          '                    eprintln!("QARES group {}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",\n'
@@ -78,7 +78,7 @@ def overlay(root):
          '                        raw("cpu.stat"), raw("pids.events.local"), raw("pids.events"),\n'
          '                        raw("memory.peak"), raw("cgroup.events"), raw("memory.max"),\n'
          '                        raw("memory.swap.max"), raw("memory.oom.group"), raw("pids.max"), raw("cpu.max"));\n'
-         '                    if let Err(error) = fs::remove_dir(&self.path) {'),
+         '                    let removal = fs::remove_dir(&self.path);'),
     ])
 
 

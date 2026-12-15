@@ -52,6 +52,7 @@ pub(crate) fn recover_empty_groups(parent: &Path) -> io::Result<()> {
 pub(crate) struct Group {
     path: PathBuf,
     created: Instant,
+    drained: bool,
 }
 
 impl Group {
@@ -91,6 +92,7 @@ impl Group {
         Ok(Self {
             path,
             created: Instant::now(),
+            drained: false,
         })
     }
 
@@ -151,8 +153,16 @@ impl Group {
     }
 }
 
-impl Drop for Group {
-    fn drop(&mut self) {
+impl Group {
+    /// Sample the final cumulative usage with all members gone, before removal.
+    pub(crate) fn finish(mut self) -> io::Result<u64> {
+        self.drain(true)
+    }
+
+    fn drain(&mut self, account: bool) -> io::Result<u64> {
+        if self.drained {
+            return Ok(0);
+        }
         // Do not claim resources are free while the kernel still reports
         // descendants. A stuck/uninterruptible task can delay drain; no
         // timeout may turn that into a successful release.
@@ -169,12 +179,23 @@ impl Drop for Group {
                             Err(_) => eprintln!("CHRONOS_RESOURCE unavailable"),
                         }
                     }
-                    if let Err(error) = fs::remove_dir(&self.path) {
+                    let final_usage = if account {
+                        self.cpu_usage_usec()
+                    } else {
+                        Ok(0)
+                    };
+                    let removal = fs::remove_dir(&self.path);
+                    self.drained = true;
+                    if let Err(error) = removal {
                         eprintln!("CHRONOS empty cgroup cleanup failed: {error}");
+                        return Err(error);
                     }
-                    break;
+                    return final_usage;
                 }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    self.drained = true;
+                    return Err(error);
+                }
                 _ => {
                     if let Err(error) = fs::write(self.path.join("cgroup.kill"), "1")
                         && !reported
@@ -186,6 +207,12 @@ impl Drop for Group {
                 }
             }
         }
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        let _ = self.drain(false);
     }
 }
 

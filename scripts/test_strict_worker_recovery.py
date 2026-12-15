@@ -131,6 +131,7 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queue
                 payload.write_bytes(MAIL if peer_op == "mail" else CSV)
                 env = os.environ.copy()
                 env.pop("CHRONOS_PILOT_VERIFY_CANCEL", None)
+                queued_at = time.monotonic()
                 with subprocess.Popen([queued_pilot, "chronos-profile", runtime, payload],
                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as queued:
                     try:
@@ -138,27 +139,30 @@ def exercise(parent, failed_app, peer_app, operation, peer_op, pilot=None, queue
                         queued.kill()
                         out, err = queued.communicate(timeout=3)
                         assert queued.returncode < 0 and not out and not err, (out, err)
-                        # Do not release the blockers until the disconnected
-                        # waiter has disappeared. This explicitly covers removal
-                        # with capacity still occupied, not the release race.
-                        until(lambda: monitor(directory, "admission")[0] == 0, seconds=4)
+                        until(lambda: monitor(directory, "admission")[4] == 1, seconds=1)
                     finally:
                         if queued.poll() is None:
                             queued.kill()
                             queued.communicate()
                 waiting, admitted, rejected, timed_out, abandoned, *_ = monitor(directory, "admission")
                 assert (waiting, admitted, rejected) == (0, 2, 0)
-                assert timed_out + abandoned == 1
+                assert (timed_out, abandoned) == (0, 1)
                 assert monitor(directory, "monitor") == (6, 128, 0, 0, 0, 0)
                 assert not gone(failing_group) and not gone(blocker_group)
                 print(f"{peer_app} disconnected while queued: timeouts={timed_out}, abandoned={abandoned}; no admission", flush=True)
-            _, peer = session(stack, directory, peer_app, peer_op, MAIL if peer_op == "mail" else CSV)
+            peer_stream, peer = session(stack, directory, peer_app, peer_op, MAIL if peer_op == "mail" else CSV)
+            if queued_pilot:
+                # Preserve a genuine half-close; the peer will still read its result.
+                peer_stream.shutdown(socket.SHUT_WR)
             until(lambda: monitor(directory, "admission")[0] == 1, seconds=1.4)
             assert not gone(failing_group) and not gone(blocker_group)
             signal.pidfd_send_signal(failed_fds[0], signal.SIGKILL)
             assert first.readline(256).split() == [b"FAILED", failed_job]
             assert first.readline(1) == b"", "duplicate terminal data"
             peer_job = job(peer)
+            if queued_pilot:
+                assert time.monotonic() - queued_at < 2, "capacity did not recover before original deadline"
+                assert monitor(directory, "admission")[:5] == (0, 3, 0, 0, 1)
             assert gone(failing_group) and not gone(blocker_group)
             assert len(select.select(failed_fds, [], [], 0)[0]) == 2
             expected = (b"csv 8 2 2 44" if peer_op == "csv"

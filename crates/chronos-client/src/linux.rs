@@ -138,6 +138,31 @@ struct Wire {
 }
 
 impl Wire {
+    fn upload_chunk(
+        &mut self,
+        data: &[u8],
+        deadline: Instant,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(), Error> {
+        let error = match send_cancellable(&mut self.stream, data, deadline, cancel) {
+            Ok(()) => return Ok(()),
+            Err(error @ Error::Io(_)) => error,
+            Err(error) => return Err(error),
+        };
+        // The server may have rejected staging while more body bytes were
+        // in flight. Only the exact pre-admission frame is definitive.
+        let response_deadline = deadline.min(Instant::now() + IO);
+        if self
+            .line_cancellable(response_deadline, cancel)
+            .as_deref()
+            .ok()
+            == Some("ERR storage-full")
+        {
+            return Err(Error::Rejected(Rejection::StorageFull));
+        }
+        Err(error)
+    }
+
     fn line(&mut self, deadline: Instant) -> Result<String, Error> {
         self.line_cancellable(deadline, None)
     }
@@ -266,6 +291,17 @@ impl Client {
     }
 
     pub fn capabilities(&self) -> Result<Capabilities, Error> {
+        self.capabilities_and_limit_support().map(|(caps, _)| caps)
+    }
+
+    /// Query support for the additive v2 limit-details extension.
+    /// This does not change how any submission is encoded.
+    pub fn supports_limit_details(&self) -> Result<bool, Error> {
+        self.capabilities_and_limit_support()
+            .map(|(_, supported)| supported)
+    }
+
+    fn capabilities_and_limit_support(&self) -> Result<(Capabilities, bool), Error> {
         let mut wire = self.request("caps", 0)?;
         let line = wire.line(Instant::now() + REQUEST)?;
         if let Some(error) = rejection(&line) {
@@ -280,8 +316,10 @@ impl Client {
             mail: false,
             monitor: false,
         };
+        let mut limit_details = false;
         for word in words {
             match word {
+                "limit-errors" => limit_details = true,
                 "csv" if !caps.csv => caps.csv = true,
                 "mail" if !caps.mail => caps.mail = true,
                 "monitor" if !caps.monitor => caps.monitor = true,
@@ -289,7 +327,7 @@ impl Client {
                 _ => {} // Future additive capabilities do not change v2 semantics.
             }
         }
-        Ok(caps)
+        Ok((caps, limit_details))
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, Error> {
@@ -441,7 +479,7 @@ impl Client {
             if n == 0 {
                 return Err(Error::InvalidInput);
             }
-            send_cancellable(&mut wire.stream, &buffer[..n], deadline, cancel)?;
+            wire.upload_chunk(&buffer[..n], deadline, cancel)?;
             remaining -= n as u64;
         }
         // The full body is sent. A lost acceptance reply is now ambiguous.
@@ -467,6 +505,26 @@ impl Client {
     /// Poll completion with try_recv; drop/cancel requests cancellation.
     /// This helper does not require an async runtime or execute a UI callback.
     pub fn start(&self, operation: Operation, file: File) -> Result<BackgroundJob, Error> {
+        self.start_inner(operation, file, false)
+    }
+
+    /// Background equivalent of `submit_with_limit_details`.
+    /// Probe `supports_limit_details` first if the authority may be older.
+    /// A rejection or lost response never causes a fallback or replay.
+    pub fn start_with_limit_details(
+        &self,
+        operation: Operation,
+        file: File,
+    ) -> Result<BackgroundJob, Error> {
+        self.start_inner(operation, file, true)
+    }
+
+    fn start_inner(
+        &self,
+        operation: Operation,
+        file: File,
+        detailed_limits: bool,
+    ) -> Result<BackgroundJob, Error> {
         if self
             .active
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -484,7 +542,7 @@ impl Client {
                 if flag.load(Ordering::Acquire) {
                     return Err(Error::Cancelled);
                 }
-                let mut job = client.submit_inner(operation, file, Some(&flag), false)?;
+                let mut job = client.submit_inner(operation, file, Some(&flag), detailed_limits)?;
                 let _ = sender.try_send(Ok(Event::Accepted(job.id.clone())));
                 let mut requested = false;
                 loop {
@@ -855,6 +913,35 @@ mod tests {
 
 #[cfg(test)]
 mod storage_rejection_tests {
+    #[test]
+    fn upload_write_failure_preserves_explicit_storage_rejection_only() {
+        use super::*;
+        use std::net::Shutdown;
+        for explicit in [true, false] {
+            let (stream, mut peer) = UnixStream::pair().unwrap();
+            stream.set_read_timeout(Some(IO)).unwrap();
+            if explicit {
+                peer.write_all(b"ERR storage-full\n").unwrap();
+            }
+            peer.shutdown(Shutdown::Read).unwrap();
+            drop(peer);
+            let mut wire = Wire {
+                stream,
+                partial: Vec::new(),
+            };
+            let result =
+                wire.upload_chunk(b"document", Instant::now() + Duration::from_secs(1), None);
+            if explicit {
+                assert!(matches!(
+                    result,
+                    Err(Error::Rejected(Rejection::StorageFull))
+                ));
+            } else {
+                assert!(matches!(result, Err(Error::Io(_))));
+            }
+        }
+    }
+
     #[test]
     fn storage_full_is_definitive_pre_admission_rejection() {
         assert!(matches!(

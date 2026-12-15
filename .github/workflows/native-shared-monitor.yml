@@ -43,12 +43,19 @@ jobs:
           cargo build --locked -p chronos-desktop --features tauri/custom-protocol
           cargo build --locked --manifest-path integrations/craft/Cargo.toml --bins
           cargo install --locked --version 2.2.0 tauri-driver
+          overlay="$RUNNER_TEMP/chronos-monitor-fixture"
+          mkdir -p "$overlay"
+          git archive HEAD | tar -x -C "$overlay"
+          python3 scripts/test_strict_fifo_contention.py "$overlay" --prepare
+          cargo build --locked --manifest-path "$overlay/integrations/craft/Cargo.toml" --bin chronos-craft-worker
+          printf 'CHRONOS_MONITOR_FIXTURE_WORKER=%s\n' "$overlay/integrations/craft/target/debug/chronos-craft-worker" >> "$GITHUB_ENV"
       - name: Observe the real panel through live service replacement
         run: |
           sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
             --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
             --property=MemoryMax=1G --property=MemorySwapMax=0 --property=TasksMax=128 --property=CPUQuota=200% \
             --property=RuntimeMaxSec=180 --working-directory="$PWD" \
+            --setenv="CHRONOS_MONITOR_FIXTURE_WORKER=$CHRONOS_MONITOR_FIXTURE_WORKER" \
             --setenv="PATH=$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin" \
             /bin/bash "$PWD/scripts/test_craft_sandbox.sh" \
             /bin/bash "$PWD/scripts/report_monitor_environment.sh" --delegated \

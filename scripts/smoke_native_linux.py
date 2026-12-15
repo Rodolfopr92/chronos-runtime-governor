@@ -1,12 +1,39 @@
 #!/usr/bin/env python3
 """Run under xvfb-run; use a real X11 window and the WM close protocol."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def xprop(*args):
+    return subprocess.run(["xprop", *args], capture_output=True, text=True, timeout=3).stdout
+
+
+def wait_for_wm(wm):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        assert wm.poll() is None, "openbox exited before its readiness property appeared"
+        candidate = re.search(r"0x[0-9a-f]+", xprop("-root", "_NET_SUPPORTING_WM_CHECK"))
+        if candidate and int(candidate[0], 16):
+            if "_NET_WM_NAME(UTF8_STRING)" in xprop("-id", candidate[0], "_NET_WM_NAME"):
+                return
+        time.sleep(0.1)
+    raise RuntimeError("X11 window manager did not publish readiness")
+
+
+def diagnostics(app, wm):
+    # Keep numeric window metadata only. No titles, command lines or env values.
+    print(f"x11 smoke: application_status={app.poll() if app else None} wm_status={wm.poll()}")
+    for line in xprop("-root", "_NET_SUPPORTING_WM_CHECK", "_NET_CLIENT_LIST").splitlines():
+        print(line[:256])
+    if app and app.poll() is None:
+        path = Path(f"/proc/{app.pid}/task/{app.pid}/children")
+        print("native child count:", len(path.read_text().split()) if path.exists() else "unavailable")
 
 
 def main():
@@ -21,6 +48,7 @@ def main():
         app = None
         log_path = Path(tmp) / "app.log"
         try:
+            wait_for_wm(wm)
             with log_path.open("w") as log:
                 app = subprocess.Popen(
                     [str(ROOT / "target/debug/chronos-desktop")],
@@ -50,6 +78,12 @@ def main():
             if "CHRONOS shutdown drained" not in log_path.read_text(errors="replace"):
                 raise RuntimeError("native close did not execute the drain path")
             print("Native X11 window appeared and closed through the governor drain path.")
+        except Exception:
+            try:
+                diagnostics(app, wm)
+            except (OSError, subprocess.SubprocessError):
+                print("bounded X11 diagnostics unavailable")
+            raise
         finally:
             if app is not None and app.poll() is None:
                 app.kill()

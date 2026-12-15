@@ -97,6 +97,7 @@ dependencies = [
  "craft-csv",
  "craft-mime",
  "libc",
+ "rustix",
  "tempfile",
  "tokio",
  "tokio-util",

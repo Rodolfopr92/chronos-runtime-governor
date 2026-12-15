@@ -3,10 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       include_600s:
+        description: Include the 600-second tier on manual runs
         type: boolean
         default: false
   pull_request:
     paths:
+      - 'Cargo.toml'
       - '**/Cargo.lock'
       - 'crates/**'
       - 'integrations/craft/**'
@@ -21,7 +23,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-latest
-    timeout-minutes: 28
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,13 +39,14 @@ jobs:
           python3 scripts/test_strict_fifo_contention.py "$overlay" --prepare
           CARGO_TARGET_DIR="$overlay/target" cargo build --locked --manifest-path "$overlay/integrations/craft/Cargo.toml" --bin chronos-craft-worker
           printf 'FIFO_WORKER=%s\n' "$overlay/target/debug/chronos-craft-worker" >> "$GITHUB_ENV"
-      - name: Verify FIFO with four strict identities (5, 30, 120 seconds)
+      - name: Verify FIFO with four strict identities (up to 600 seconds)
         env:
-          INCLUDE_600S: ${{ inputs.include_600s }}
+          INCLUDE_600S: ${{ github.event_name == 'pull_request' || inputs.include_600s }}
         run: |
           mkdir -p "$RUNNER_TEMP/fifo-evidence"
           tiers=(5 30 120)
           if [[ "$INCLUDE_600S" == "true" ]]; then tiers+=(600); fi
+          printf 'Strict contention tiers in seconds: %s\n' "${tiers[*]}"
           for seconds in "${tiers[@]}"; do
             sudo systemd-run --unit=chronos-ci-sandbox --wait --pipe --collect \
               --property=Delegate=yes --property=User="$(id -un)" --property=KillMode=control-group \
